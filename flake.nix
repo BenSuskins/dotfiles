@@ -153,6 +153,14 @@
                 herdr.overlays.default
                 (final: prev: {
                   starship = nixpkgs-starship.legacyPackages.${system}.starship;
+                  haskellPackages = prev.haskellPackages.override {
+                    overrides = haskellFinal: haskellPrev: {
+                      # spdx omits the Cabal-syntax 3.14 shipped with GHC 9.12.
+                      spdx = prev.haskell.lib.doJailbreak haskellPrev.spdx;
+                      # language-docker excludes the bundled time 1.14.
+                      language-docker = prev.haskell.lib.doJailbreak haskellPrev.language-docker;
+                    };
+                  };
                 })
               ];
             }
