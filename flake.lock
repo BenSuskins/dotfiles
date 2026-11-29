@@ -328,16 +328,16 @@
     "rea": {
       "flake": false,
       "locked": {
-        "lastModified": 1792309245,
-        "narHash": "sha256-GKgXQZdzsmr2bEffi+UaffY5TseJ7dSQvWwF1kuz2og=",
+        "lastModified": 1795152605,
+        "narHash": "sha256-2ulhZ2GXe1xOHKLNuJo9mTivy4OTiWP9VLHEXnpn5YI=",
         "owner": "morluto",
         "repo": "rea",
-        "rev": "27dc42d10249f0410904a75c0997842eb03b931c",
+        "rev": "8bb01b514ac766c0c3ecc8f362bd38186eaec9c2",
         "type": "github"
       },
       "original": {
         "owner": "morluto",
-        "ref": "rea-agents-6.7.0",
+        "ref": "rea-agents-6.10.1",
         "repo": "rea",
         "type": "github"
       }
