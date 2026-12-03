@@ -67,6 +67,7 @@ with pkgs;
   # Git
   gh
   lazygit
+  (callPackage ./repos.nix { })
 
   # Editor. Not programs.neovim: see modules/shared/neovim.nix.
   neovim

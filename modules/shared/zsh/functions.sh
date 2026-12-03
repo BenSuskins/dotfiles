@@ -2,40 +2,6 @@ dgrep() {
   grep -iR "$@" * | grep -v "Binary"
 }
 
-pullall() {
-  for d in */.git; do
-    (
-      cd "${d%/.git}" || continue
-      echo "==> $PWD"
-      git pull
-      echo
-    )
-  done
-}
-
-pullmain() {
-  for d in */.git; do
-    (
-      cd "${d%/.git}" || continue
-      echo "==> $PWD"
-      git checkout main
-      git pull
-      echo
-    )
-  done
-}
-
-showbranch() {
-  for d in */.git; do
-    (
-      cd "${d%/.git}" || continue
-      echo "==> $PWD"
-      git branch --show-current
-      echo
-    )
-  done
-}
-
 killport() {
   local port="$1"
   local pid
@@ -195,9 +161,7 @@ help() {
   _row "path"                 "show PATH entries"
   _row "ip"                   "show public IP"
   _row "weather [city]"       "show weather"
-  _row "pullall"              "git pull in all subdirs"
-  _row "pullmain"             "checkout main & pull in all subdirs"
-  _row "showbranch"           "show branch in all subdirs"
+  _row "repos <command>"      "run Git operations across repositories"
   _row "nixRun <pkg>"         "run nix package"
   _row "dgrep <pattern>"      "recursive case-insensitive grep"
 

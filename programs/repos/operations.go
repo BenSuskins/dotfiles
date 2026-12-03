@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+type outcome string
+
+const (
+	ok       outcome = "OK"
+	skipped  outcome = "SKIP"
+	failed   outcome = "FAIL"
+	canceled outcome = "CANCEL"
+)
+
+type result struct {
+	branch string
+	status outcome
+	detail string
+	notes  []string
+}
+
+type operation func(context.Context, repository) result
+
+func failure(branch string, err error) result {
+	return result{branch: branch, status: failed, detail: err.Error()}
+}
+
+func showBranch(ctx context.Context, repo repository) result {
+	branch, err := currentBranch(ctx, repo.path)
+	if err != nil {
+		return failure("", err)
+	}
+	if branch != "" {
+		return result{branch: branch, status: ok}
+	}
+	tip, err := git(ctx, repo.path, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return failure("", err)
+	}
+	return result{branch: "detached at " + tip, status: ok}
+}
+
+func pull(ctx context.Context, repo repository) result {
+	path := repo.path
+	branch, err := currentBranch(ctx, path)
+	if err != nil {
+		return failure("", err)
+	}
+	if branch == "" {
+		return result{status: skipped, detail: "Detached HEAD"}
+	}
+	remote, ref, err := branchUpstream(ctx, path, branch)
+	if err != nil {
+		return failure(branch, err)
+	}
+	if remote == "" || ref == "" {
+		return result{branch: branch, status: skipped, detail: "No upstream configured"}
+	}
+	previous, err := git(ctx, path, "rev-parse", "HEAD")
+	if err != nil {
+		return failure(branch, err)
+	}
+	target, err := fetchBranch(ctx, path, remote, ref)
+	if err != nil {
+		return failure(branch, err)
+	}
+	if err := fastForward(ctx, path, target); err != nil {
+		return failure(branch, err)
+	}
+	return updateResult(ctx, path, branch, previous, target, false)
+}
+
+func switchToDefault(ctx context.Context, repo repository) result {
+	path := repo.path
+	branch, err := currentBranch(ctx, path)
+	if err != nil {
+		return failure("", err)
+	}
+	changed, err := dirty(ctx, path)
+	if err != nil {
+		return failure(branch, err)
+	}
+	if changed {
+		return result{branch: branch, status: skipped, detail: "Uncommitted changes"}
+	}
+	remote, err := defaultRemote(ctx, path)
+	if err != nil {
+		return failure(branch, err)
+	}
+	if remote == "" {
+		return result{branch: branch, status: skipped, detail: "No remote configured"}
+	}
+	head, err := defaultHead(ctx, path, remote)
+	if err != nil {
+		return failure(branch, err)
+	}
+	localRef := "refs/heads/" + head.branch
+	remoteRef := "refs/remotes/" + remote + "/" + head.branch
+	target, err := fetchBranch(ctx, path, remote, localRef)
+	if err != nil {
+		return failure(branch, err)
+	}
+	previous, err := git(ctx, path, "show-ref", "--verify", "--hash", localRef)
+	if err != nil {
+		_, exists := git(ctx, path, "show-ref", "--exists", localRef)
+		if !exitStatus(exists, 2) {
+			return failure(branch, err)
+		}
+		trackingTip, err := git(ctx, path, "rev-parse", "--verify", remoteRef)
+		if err != nil {
+			return failure(branch, err)
+		}
+		if trackingTip != target {
+			return failure(branch, fmt.Errorf("remote-tracking branch did not match the fetched default branch"))
+		}
+		if _, err := git(ctx, path, "switch", "--no-overwrite-ignore", "--track", "-c", head.branch, remoteRef); err != nil {
+			return failure(branch, err)
+		}
+		return result{branch: head.branch, status: ok, detail: "Created and switched to default branch"}
+	}
+	if !isAncestor(ctx, path, previous, target) && !isAncestor(ctx, path, target, previous) {
+		return failure(branch, fmt.Errorf("local and upstream %s have diverged", head.branch))
+	}
+	if branch != head.branch {
+		if _, err := git(ctx, path, "switch", "--no-overwrite-ignore", "--", head.branch); err != nil {
+			return failure(branch, err)
+		}
+	}
+	if err := fastForward(ctx, path, target); err != nil {
+		return failure(head.branch, err)
+	}
+	return updateResult(ctx, path, head.branch, previous, target, branch != head.branch)
+}
+
+func branchUpstream(ctx context.Context, path, branch string) (string, string, error) {
+	output, err := git(ctx, path, "for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)", "--", "refs/heads/"+branch)
+	remote, ref, _ := strings.Cut(output, "\t")
+	return remote, ref, err
+}
+
+func fetchBranch(ctx context.Context, path, remote, ref string) (string, error) {
+	_, err := git(ctx, path, "fetch", "--no-prune", "--no-tags", "--no-recurse-submodules", "--", remote, ref)
+	if err != nil {
+		return "", err
+	}
+	return git(ctx, path, "rev-parse", "--verify", "FETCH_HEAD")
+}
+
+func fastForward(ctx context.Context, path, target string) error {
+	_, err := git(ctx, path, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", target)
+	return err
+}
+
+func updateResult(ctx context.Context, path, branch, previous, upstream string, switched bool) result {
+	current, err := git(ctx, path, "rev-parse", "HEAD")
+	if err != nil {
+		return failure(branch, err)
+	}
+	count, err := commitCount(ctx, path, previous, current)
+	if err != nil {
+		return failure(branch, err)
+	}
+	detail := "Up to date"
+	switch {
+	case count == 1:
+		detail = "Updated · 1 new commit"
+	case count > 1:
+		detail = fmt.Sprintf("Updated · %d new commits", count)
+	case upstream != "" && isAncestor(ctx, path, upstream, current):
+		if ahead, err := commitCount(ctx, path, upstream, current); err == nil && ahead > 0 {
+			detail = fmt.Sprintf("Ahead of upstream by %d", ahead)
+		}
+	}
+	if switched {
+		detail = "Switched · " + detail
+	}
+	return result{branch: branch, status: ok, detail: detail}
+}
