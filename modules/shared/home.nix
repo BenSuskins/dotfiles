@@ -26,6 +26,7 @@ let
     work = [
       { path = "/System/Applications/Notes.app"; }
       { path = "${pkgs.iterm2}/Applications/iTerm2.app"; }
+      { path = "${pkgs.rex-terminal}/Applications/Rex.app"; }
       { path = "${pkgs.jetbrains.idea}/Applications/IntelliJ IDEA.app"; }
       { path = "${pkgs.vscode}/Applications/Visual Studio Code.app"; }
       { path = "/Applications/Microsoft Edge.app"; }
