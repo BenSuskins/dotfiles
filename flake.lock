@@ -390,11 +390,11 @@
     "ui-ux-pro-max": {
       "flake": false,
       "locked": {
-        "lastModified": 1795903477,
-        "narHash": "sha256-juf4N2wwGANTFN9E7lg05pQKLQTfA2Di9VhDgiC7t8E=",
+        "lastModified": 1796022277,
+        "narHash": "sha256-lN+syMPQ5oDBp3v7e/UdgeyHMqvMpJtsliV2MTWG6dg=",
         "owner": "nextlevelbuilder",
         "repo": "ui-ux-pro-max-skill",
-        "rev": "968fb3156775cd86f2b2be8652fa25971b9ecacd",
+        "rev": "8dcc92c1970fa40d204dcdcce42bda9862371501",
         "type": "github"
       },
       "original": {
