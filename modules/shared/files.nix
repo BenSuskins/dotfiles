@@ -13,10 +13,6 @@
   ".config/nvim".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/workspace/dotfiles/programs/neovim";
 
-  "Library/Application Support/com.mitchellh.ghostty" = {
-    source = ../../programs/ghostty;
-    recursive = true;
-  };
 }
 # The cross-harness Agent Skills convention, for harnesses without a
 # home-manager module of their own.

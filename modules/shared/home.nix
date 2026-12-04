@@ -16,7 +16,7 @@ let
       { path = "/System/Applications/Messages.app/"; }
       { path = "/System/Applications/Mail.app/"; }
       { path = "/System/Applications/Calendar.app/"; }
-      { path = "${pkgs.ghostty-bin}/Applications/Ghostty.app"; }
+      { path = "${pkgs.rex-terminal}/Applications/Rex.app"; }
       { path = "/Applications/Safari.app"; }
       { path = "/System/Applications/Notes.app/"; }
       { path = "${pkgs.obsidian}/Applications/Obsidian.app"; }
