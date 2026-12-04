@@ -24,13 +24,15 @@ const changedFilesLimit = 3000
 type searchPage struct {
 	Total      int  `json:"total_count"`
 	Incomplete bool `json:"incomplete_results"`
-	Items      []struct {
-		Title      string
-		Number     int
-		Repository string `json:"repository_url"`
-		URL        string `json:"html_url"`
-		Draft      bool
-	}
+	Items      []searchItem
+}
+
+type searchItem struct {
+	ID         string `json:"node_id"`
+	Title      string
+	Repository string `json:"repository_url"`
+	URL        string `json:"html_url"`
+	Draft      bool
 }
 
 func (GitHub) List(ctx context.Context) (links.List, error) {
@@ -53,6 +55,8 @@ func (GitHub) List(ctx context.Context) (links.List, error) {
 	}
 	var list links.List
 	var total int
+	var candidates []searchItem
+	var ids []string
 	seen := make(map[string]bool)
 	for _, page := range pages {
 		total = max(total, page.Total)
@@ -64,12 +68,25 @@ func (GitHub) List(ctx context.Context) (links.List, error) {
 				continue
 			}
 			seen[candidate.URL] = true
-			subtitle := fmt.Sprintf("%s#%d", strings.TrimPrefix(candidate.Repository, "https://api.github.com/repos/"), candidate.Number)
-			if candidate.Draft {
-				subtitle += " · Draft"
+			candidates = append(candidates, candidate)
+			if candidate.ID != "" {
+				ids = append(ids, candidate.ID)
 			}
-			list.Items = append(list.Items, links.Item{Title: candidate.Title, URL: candidate.URL, Subtitle: subtitle})
 		}
+	}
+	summaries := loadSummaries(ctx, ids)
+	for _, candidate := range candidates {
+		summary := summaries[candidate.ID]
+		repository := strings.TrimPrefix(candidate.Repository, "https://api.github.com/repos/")
+		list.Items = append(list.Items, links.Item{
+			Title: candidate.Title,
+			URL:   candidate.URL,
+			Metadata: []links.Label{
+				{Text: repository, Tone: links.ToneInformation},
+				summary.ciLabel(),
+				summary.reviewLabel(candidate.Draft),
+			},
+		})
 	}
 	if total > searchLimit {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs. GitHub search caps results at %d.", len(list.Items), total, searchLimit)
@@ -275,7 +292,7 @@ func github(ctx context.Context, arguments ...string) ([]byte, error) {
 	var failed *exec.ExitError
 	if errors.As(err, &failed) {
 		if message := strings.TrimSpace(string(failed.Stderr)); message != "" {
-			return nil, errors.New(message)
+			return output, errors.New(message)
 		}
 	}
 	return output, err
