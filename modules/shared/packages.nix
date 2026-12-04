@@ -80,4 +80,5 @@ with pkgs;
   # Development
   vscode
   ghostty-bin
+  rex-terminal
 ]
