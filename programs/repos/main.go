@@ -76,5 +76,6 @@ func newCommand() *cobra.Command {
 		}
 		return nil
 	}
+	root.AddCommand(pullRequestsCommand())
 	return root
 }

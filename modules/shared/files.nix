@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   hostRole,
   agents,
 }:
@@ -12,6 +13,16 @@
   # clone the repo here before the link resolves.
   ".config/nvim".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/workspace/dotfiles/programs/neovim";
+
+  ".config/rex/init.lua".text = ''
+    local plugins = dofile("${../../programs/rex/plugins.lua}")
+    plugins.register {
+      name = "repos_prs",
+      title = "Toggle my open pull requests",
+      shortcut = "cmd+shift+g",
+      command = { "${pkgs.callPackage ./repos.nix { }}/bin/repos", "prs" },
+    }
+  '';
 
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;

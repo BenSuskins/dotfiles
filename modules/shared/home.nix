@@ -80,6 +80,7 @@ in
             inherit
               config
               lib
+              pkgs
               hostRole
               agents
               ;
