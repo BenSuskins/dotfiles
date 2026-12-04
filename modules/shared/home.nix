@@ -16,7 +16,7 @@ let
       { path = "/System/Applications/Messages.app/"; }
       { path = "/System/Applications/Mail.app/"; }
       { path = "/System/Applications/Calendar.app/"; }
-      { path = "${pkgs.ghostty-bin}/Applications/Ghostty.app"; }
+      { path = "${pkgs.rex-terminal}/Applications/Rex.app"; }
       { path = "/Applications/Safari.app"; }
       { path = "/System/Applications/Notes.app/"; }
       { path = "${pkgs.obsidian}/Applications/Obsidian.app"; }
@@ -26,6 +26,7 @@ let
     work = [
       { path = "/System/Applications/Notes.app"; }
       { path = "${pkgs.iterm2}/Applications/iTerm2.app"; }
+      { path = "${pkgs.rex-terminal}/Applications/Rex.app"; }
       { path = "${pkgs.jetbrains.idea}/Applications/IntelliJ IDEA.app"; }
       { path = "${pkgs.vscode}/Applications/Visual Studio Code.app"; }
       { path = "/Applications/Microsoft Edge.app"; }
