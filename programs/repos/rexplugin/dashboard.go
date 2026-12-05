@@ -31,11 +31,11 @@ func (view model) View() tea.View {
 	}
 	switch {
 	case view.detail:
-		item := view.list.Items[view.selected]
+		item := view.detailItem
 		heading, summary = item.Title, item.Subtitle
-	case view.listLoading:
+	case !view.listReady && view.listLoading:
 		summary = "Loading links…"
-	case view.listError != nil:
+	case !view.listReady && view.listError != nil:
 		summary = "Could not load links"
 	}
 
@@ -45,8 +45,7 @@ func (view model) View() tea.View {
 	if layout.header >= 3 {
 		metadata := paint(muted, fit(summary, width))
 		if view.detail {
-			item := view.list.Items[view.selected]
-			metadata = statusLine(summary, muted, width, itemStatuses(item))
+			metadata = statusLine(summary, muted, width, itemStatuses(view.detailItem))
 		}
 		lines = append(lines, metadata, divider)
 		if layout.header == 4 {
@@ -103,7 +102,7 @@ func (view model) layout() dashboardLayout {
 		layout.body -= 2
 		messages := []Badge{view.feedback}
 		if !view.detail {
-			messages = append(messages, Badge{Label: view.list.Notice, Tone: Warning})
+			messages = []Badge{view.refreshNotice(), view.feedback, {Label: view.list.Notice, Tone: Warning}}
 		}
 		for _, message := range messages {
 			if message.Label != "" && layout.body > 1 {
@@ -161,9 +160,9 @@ func (view model) body(height int) []string {
 			lines = append(lines, line.prefix+paint(line.style, fit(line.text, width)))
 		}
 		return lines
-	case view.listLoading:
+	case !view.listReady && view.listLoading:
 		return []string{paint(accent, fit("◌ Fetching links…", width))}
-	case view.listError != nil:
+	case !view.listReady && view.listError != nil:
 		lines := []string{paint(failure, fit("× "+view.listError.Error(), width))}
 		if height > 1 {
 			lines = append(lines, paint(muted, fit("Press r to retry.", width)))

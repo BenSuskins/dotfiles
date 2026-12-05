@@ -1,13 +1,29 @@
 // Package rexplugin provides the shared Bubble Tea dashboard for Rex plugins.
 package rexplugin
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Source supplies dashboard content. Methods run asynchronously and should honor
 // the supplied context.
 type Source interface {
 	List(context.Context) (List, error)
 	Details(context.Context, Item) ([]Section, error)
+}
+
+// CachedSource can show a saved list before its live request completes.
+type CachedSource interface {
+	Source
+	PrepareList(context.Context) ListRefresh
+}
+
+// ListRefresh scopes the visible list and supplies the next live load.
+type ListRefresh struct {
+	Scope string // Opaque identity. An empty scope cannot reuse previous rows.
+	Saved *List
+	Load  func(context.Context) (list List, scope string, err error)
 }
 
 // Actions handles the selected item outside the TUI. Pass nil to New to omit
@@ -19,9 +35,10 @@ type Actions interface {
 
 // List is the result of loading or refreshing the dashboard.
 type List struct {
-	Items   []Item
-	Summary string // Optional summary above the list. Defaults to the item count.
-	Notice  string // Optional source warning shown near the footer.
+	Items     []Item
+	Summary   string    // Optional summary above the list. Defaults to the item count.
+	Notice    string    // Optional source warning shown near the footer.
+	UpdatedAt time.Time // Optional time of the last successful refresh.
 }
 
 // Item is a selectable dashboard row.

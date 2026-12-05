@@ -2,7 +2,9 @@ package rexplugin
 
 import (
 	"context"
+	"errors"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -21,10 +23,13 @@ type model struct {
 	selected      int
 	offset        int
 	list          List
+	listReady     bool
+	listScope     string
 	listLoading   bool
 	listError     error
 
 	detail        bool
+	detailItem    Item
 	detailRequest uint64
 	detailLoading bool
 	detailError   error
@@ -35,9 +40,12 @@ type model struct {
 }
 
 type listed struct {
-	list List
-	err  error
+	list   List
+	err    error
+	scope  string
+	scoped bool
 }
+type prepared ListRefresh
 
 type detailed struct {
 	request  uint64
@@ -56,8 +64,15 @@ func New(ctx context.Context, title string, source Source, actions Actions) tea.
 }
 
 func (view model) Init() tea.Cmd {
+	if source, ok := view.source.(CachedSource); ok {
+		return func() tea.Msg { return prepared(source.PrepareList(view.context)) }
+	}
+	return view.loadList(view.source.List)
+}
+
+func (view model) loadList(load func(context.Context) (List, error)) tea.Cmd {
 	return func() tea.Msg {
-		list, err := view.source.List(view.context)
+		list, err := load(view.context)
 		return listed{list: list, err: err}
 	}
 }
@@ -66,10 +81,24 @@ func (view model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.WindowSizeMsg:
 		view.width, view.height = message.Width, message.Height
+	case prepared:
+		view = view.withScope(message.Scope)
+		if message.Saved != nil && (!view.listReady || message.Saved.UpdatedAt.After(view.list.UpdatedAt)) {
+			view = view.withList(*message.Saved)
+		}
+		return view, func() tea.Msg {
+			list, scope, err := message.Load(view.context)
+			return listed{list: list, err: err, scope: scope, scoped: true}
+		}
 	case listed:
+		if message.scoped {
+			view = view.withScope(message.scope)
+		}
 		view.listLoading = false
-		view.list, view.listError = message.list, message.err
-		view.selected = min(view.selected, max(0, len(view.list.Items)-1))
+		view.listError = message.err
+		if message.err == nil {
+			view = view.withList(message.list)
+		}
 	case detailed:
 		if view.detail && message.request == view.detailRequest {
 			view.detailLoading = false
@@ -83,6 +112,56 @@ func (view model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return view.key(message.String())
 	}
 	return view, nil
+}
+
+func (view model) withScope(scope string) model {
+	if scope == "" || scope != view.listScope {
+		view.list, view.listReady, view.selected = List{}, false, 0
+		view.detail, view.detailItem = false, Item{}
+		view.actionRequest++
+		view.feedback = Badge{}
+	}
+	view.listScope = scope
+	return view
+}
+
+func (view model) withList(list List) model {
+	selected := min(view.selected, max(0, len(list.Items)-1))
+	if len(view.list.Items) > 0 {
+		if url := view.list.Items[view.selected].URL; url != "" {
+			if index := slices.IndexFunc(list.Items, func(item Item) bool { return item.URL == url }); index >= 0 {
+				selected = index
+			}
+		}
+	}
+	view.list, view.listReady, view.selected = list, true, selected
+	return view
+}
+
+func (view model) refreshNotice() Badge {
+	if !view.listReady {
+		return Badge{}
+	}
+	var message Badge
+	switch {
+	case view.listLoading:
+		message = Badge{Label: "Refreshing…", Tone: Informational}
+	case errors.Is(view.listError, context.DeadlineExceeded):
+		message = Badge{Label: "Refresh timed out", Tone: Warning}
+	case view.listError != nil:
+		message = Badge{Label: "Refresh failed", Tone: Warning}
+	}
+	if !view.list.UpdatedAt.IsZero() {
+		updated := "Last updated " + view.list.UpdatedAt.Local().Format("Jan 2, 15:04:05")
+		if message.Label == "" {
+			return Badge{Label: updated}
+		}
+		message.Label += " · " + updated
+	}
+	if view.listError != nil && !errors.Is(view.listError, context.DeadlineExceeded) {
+		message.Label += " · " + view.listError.Error()
+	}
+	return message
 }
 
 func (view model) key(key string) (tea.Model, tea.Cmd) {
@@ -104,14 +183,18 @@ func (view model) key(key string) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	if view.listLoading || view.listError != nil || len(view.list.Items) == 0 {
+	if !view.detail && len(view.list.Items) == 0 {
 		return view, nil
 	}
-	item := view.list.Items[view.selected]
+	item := view.detailItem
+	if !view.detail {
+		item = view.list.Items[view.selected]
+	}
 	switch key {
 	case "enter":
 		if !view.detail || view.detailError != nil {
 			view.detail = true
+			view.detailItem = item
 			view.detailLoading = true
 			view.detailError = nil
 			view.detailRequest++
