@@ -1,4 +1,8 @@
-{ name, email }:
+{
+  name,
+  email,
+  signCommits ? true,
+}:
 
 {
   enable = true;
@@ -73,11 +77,18 @@
     fetch.prune = true;
     merge.ff = "only";
     color.ui = "auto";
-    user.signingkey = "~/.ssh/signing_key";
-    gpg.format = "ssh";
-    commit.gpgsign = true;
-    gpg.ssh.allowedSignersFile = "~/.ssh/allowed_signers";
-  };
+  }
+  // (
+    if signCommits then
+      {
+        user.signingkey = "~/.ssh/signing_key";
+        gpg.format = "ssh";
+        commit.gpgsign = true;
+        gpg.ssh.allowedSignersFile = "~/.ssh/allowed_signers";
+      }
+    else
+      { }
+  );
   lfs = {
     enable = true;
   };
