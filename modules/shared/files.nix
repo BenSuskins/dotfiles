@@ -29,6 +29,9 @@
     recursive = true;
   };
 }
+// lib.optionalAttrs (hostRole == "personal") {
+  ".ssh/config".source = ../../programs/ssh/config;
+}
 # The cross-harness Agent Skills convention, for harnesses without a
 # home-manager module of their own.
 // lib.mapAttrs' (
