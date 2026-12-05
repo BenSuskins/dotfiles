@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"unicode"
@@ -25,8 +26,8 @@ type List struct {
 
 type Item struct {
 	Title    string
-	Subtitle string
 	URL      string
+	Metadata []Label
 }
 
 type Section struct {
@@ -40,6 +41,7 @@ type model struct {
 	source  Source
 
 	width, height int
+	color         bool
 	selected      int
 	offset        int
 	list          List
@@ -74,7 +76,7 @@ type acted struct {
 
 // New gives a link plugin a list, detail view, and the default link actions.
 func New(ctx context.Context, title string, source Source) tea.Model {
-	return model{context: ctx, title: title, source: source, listLoading: true}
+	return model{context: ctx, title: title, source: source, listLoading: true, color: os.Getenv("NO_COLOR") == ""}
 }
 
 func (view model) Init() tea.Cmd {
@@ -156,9 +158,11 @@ func (view model) key(key string) (tea.Model, tea.Cmd) {
 func (view model) move(key string) model {
 	position := &view.selected
 	last := len(view.list.Items) - 1
+	page := view.listPageSize()
 	if view.detail {
 		position = &view.offset
-		last = len(view.detailLines()) - view.contentHeight()
+		page = max(1, view.contentHeight())
+		last = len(view.detailLines()) - page
 	}
 	switch key {
 	case "up", "k":
@@ -166,9 +170,9 @@ func (view model) move(key string) model {
 	case "down", "j":
 		*position++
 	case "pgup":
-		*position -= view.contentHeight()
+		*position -= page
 	case "pgdown":
-		*position += view.contentHeight()
+		*position += page
 	case "home":
 		*position = 0
 	case "end":
@@ -176,66 +180,6 @@ func (view model) move(key string) model {
 	}
 	*position = max(0, min(last, *position))
 	return view
-}
-
-func (view model) View() tea.View {
-	terminal := tea.NewView("")
-	terminal.AltScreen = true
-	if view.width < 1 || view.height < 1 {
-		return terminal
-	}
-
-	heading := view.title
-	footer := "Enter Details · c Copy · o Open · r Refresh · q Quit"
-	var lines []string
-	switch {
-	case view.detail:
-		item := view.list.Items[view.selected]
-		heading = item.Title
-		footer = "Esc Back · c Copy · o Open · q Quit"
-		details := view.detailLines()
-		start := min(view.offset, max(0, len(details)-view.contentHeight()))
-		lines = details[start:]
-	case view.listLoading:
-		lines = []string{"Loading…"}
-	case view.listError != nil:
-		lines = []string{view.listError.Error(), "Press r to retry."}
-	case len(view.list.Items) == 0:
-		lines = []string{"No links found."}
-	default:
-		start := max(0, min(view.selected-view.contentHeight()/2, len(view.list.Items)-view.contentHeight()))
-		for index := start; index < min(len(view.list.Items), start+view.contentHeight()); index++ {
-			item := view.list.Items[index]
-			marker := "  "
-			if index == view.selected {
-				marker = "› "
-			}
-			line := marker + item.Title
-			if item.Subtitle != "" {
-				line = marker + item.Subtitle + "  " + item.Title
-			}
-			lines = append(lines, line)
-		}
-	}
-
-	output := []string{heading, ""}
-	output = append(output, lines[:min(len(lines), view.contentHeight())]...)
-	output = append(output, footer)
-	if view.feedback != "" {
-		output = append(output, view.feedback)
-	}
-	if !view.detail && view.list.Notice != "" {
-		output = append(output, view.list.Notice)
-	}
-	for index, line := range output {
-		output[index] = displaywidth.TruncateString(singleLine(line), view.width, "…")
-	}
-	terminal.SetContent(strings.Join(output[:min(len(output), view.height)], "\n"))
-	return terminal
-}
-
-func (view model) contentHeight() int {
-	return max(1, view.height-5)
 }
 
 func (view model) detailLines() []string {
