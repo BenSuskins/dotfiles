@@ -152,7 +152,7 @@ func TestDiscardBeforeUpdate(t *testing.T) {
 			gitTest(t, upstream, "push")
 
 			command := newCommand()
-			command.SetArgs([]string{subcommand, "--discard"})
+			command.SetArgs([]string{subcommand, "--force"})
 			var output bytes.Buffer
 			command.SetOut(&output)
 			if err := command.ExecuteContext(t.Context()); err != nil {
@@ -208,7 +208,7 @@ func TestDiscardKeepsEditsWhenUpdateIsUnavailable(t *testing.T) {
 		}
 		for _, subcommand := range []string{"pull", "main"} {
 			command := newCommand()
-			command.SetArgs([]string{subcommand, "--discard"})
+			command.SetArgs([]string{subcommand, "--force"})
 			var output bytes.Buffer
 			command.SetOut(&output)
 			if err := command.ExecuteContext(t.Context()); err != errFailed || !strings.Contains(output.String(), reason) {

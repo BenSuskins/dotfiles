@@ -31,12 +31,13 @@ func main() {
 
 func newCommand() *cobra.Command {
 	var jobs int
-	var discardPull, discardMain, deleteItems, force bool
+	var forcePull, forceMain, deleteItems, force bool
 	root := &cobra.Command{
-		Use:           "repos",
-		Short:         "Run Git operations across local repositories",
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Use:               "repos",
+		Short:             "Run Git operations across local repositories",
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.PersistentFlags().IntVarP(&jobs, "jobs", "j", 8, "Maximum number of repositories to process at once")
 	add := func(name, description string, work operation) *cobra.Command {
@@ -64,14 +65,14 @@ func newCommand() *cobra.Command {
 	}
 	add("branch", "Show the current branch in each checkout", showBranch)
 	pullCommand := add("pull", "Fast-forward each current branch from its upstream", func(ctx context.Context, repo repository) result {
-		return pull(ctx, repo, discardPull)
+		return pull(ctx, repo, forcePull)
 	})
 	mainCommand := add("main", "Switch to each remote's default branch and fast-forward", func(ctx context.Context, repo repository) result {
-		return switchToDefault(ctx, repo, discardMain)
+		return switchToDefault(ctx, repo, forceMain)
 	})
-	const discardDescription = "Discard staged and unstaged changes and remove untracked files before updating (keeps ignored files)"
-	pullCommand.Flags().BoolVar(&discardPull, "discard", false, discardDescription)
-	mainCommand.Flags().BoolVar(&discardMain, "discard", false, discardDescription)
+	const forceDescription = "Discard staged and unstaged changes and remove untracked files before updating (keeps ignored files)"
+	pullCommand.Flags().BoolVar(&forcePull, "force", false, forceDescription)
+	mainCommand.Flags().BoolVar(&forceMain, "force", false, forceDescription)
 	pruneCommand := add("prune", "Preview cleanup of merged worktrees, their branches, and stale remote-tracking refs", func(ctx context.Context, repo repository) result {
 		return prune(ctx, repo, pruneOptions{deleteItems: deleteItems, force: force}, githubMerged)
 	})
