@@ -31,7 +31,7 @@ func main() {
 
 func newCommand() *cobra.Command {
 	var jobs int
-	var deleteItems, force bool
+	var discardPull, discardMain, deleteItems, force bool
 	root := &cobra.Command{
 		Use:           "repos",
 		Short:         "Run Git operations across local repositories",
@@ -63,8 +63,15 @@ func newCommand() *cobra.Command {
 		return command
 	}
 	add("branch", "Show the current branch in each checkout", showBranch)
-	add("pull", "Fast-forward each current branch from its upstream", pull)
-	add("main", "Switch clean checkouts to their remote's default branch and fast-forward", switchToDefault)
+	pullCommand := add("pull", "Fast-forward each current branch from its upstream", func(ctx context.Context, repo repository) result {
+		return pull(ctx, repo, discardPull)
+	})
+	mainCommand := add("main", "Switch to each remote's default branch and fast-forward", func(ctx context.Context, repo repository) result {
+		return switchToDefault(ctx, repo, discardMain)
+	})
+	const discardDescription = "Discard staged and unstaged changes and remove untracked files before updating (keeps ignored files)"
+	pullCommand.Flags().BoolVar(&discardPull, "discard", false, discardDescription)
+	mainCommand.Flags().BoolVar(&discardMain, "discard", false, discardDescription)
 	pruneCommand := add("prune", "Preview cleanup of merged worktrees, their branches, and stale remote-tracking refs", func(ctx context.Context, repo repository) result {
 		return prune(ctx, repo, pruneOptions{deleteItems: deleteItems, force: force}, githubMerged)
 	})
