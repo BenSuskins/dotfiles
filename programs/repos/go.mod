@@ -1,4 +1,4 @@
-module github.com/BenSuskins/dotfiles/repos
+module github.com/BenSuskins/dotfiles/programs/repos
 
 go 1.26.0
 
