@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,27 +88,27 @@ func TestPullAndMain(t *testing.T) {
 	write(t, filepath.Join(upstream, "shared"), "upstream")
 	gitTest(t, upstream, "commit", "-am", "Update upstream")
 	gitTest(t, upstream, "push")
-	pulled := pull(t.Context(), repo)
+	pulled := pull(t.Context(), repo, false)
 	if pulled.status != ok || pulled.detail != "Updated · 1 new commit" {
 		t.Fatalf("pull = %+v", pulled)
 	}
 	if status := gitTest(t, repo.path, "status", "--porcelain"); status != "?? local" {
 		t.Fatalf("status after pull = %q", status)
 	}
-	if main := switchToDefault(t.Context(), repo); main.status != skipped {
+	if main := switchToDefault(t.Context(), repo, false); main.status != skipped {
 		t.Fatalf("dirty main = %+v", main)
 	}
 	if err := os.Remove(filepath.Join(repo.path, "local")); err != nil {
 		t.Fatal(err)
 	}
 	gitTest(t, repo.path, "switch", "-c", "topic")
-	main := switchToDefault(t.Context(), repo)
+	main := switchToDefault(t.Context(), repo, false)
 	if main.status != ok || main.branch != "stable" {
 		t.Fatalf("clean main = %+v", main)
 	}
 	gitTest(t, repo.path, "switch", "-c", "local-only")
 	gitTest(t, repo.path, "branch", "-D", "stable")
-	if main := switchToDefault(t.Context(), repo); main.status != ok || main.branch != "stable" {
+	if main := switchToDefault(t.Context(), repo, false); main.status != ok || main.branch != "stable" {
 		t.Fatalf("main with missing local default = %+v", main)
 	}
 	write(t, filepath.Join(repo.path, "shared"), "local commit")
@@ -116,14 +117,110 @@ func TestPullAndMain(t *testing.T) {
 	write(t, filepath.Join(upstream, "shared"), "different upstream commit")
 	gitTest(t, upstream, "commit", "-am", "Second upstream update")
 	gitTest(t, upstream, "push")
-	if pulled := pull(t.Context(), repo); pulled.status != failed {
+	if pulled := pull(t.Context(), repo, false); pulled.status != failed {
 		t.Fatalf("divergent pull = %+v", pulled)
 	}
-	if main := switchToDefault(t.Context(), repo); main.status != failed {
+	if main := switchToDefault(t.Context(), repo, false); main.status != failed {
 		t.Fatalf("divergent main = %+v", main)
 	}
 	if actual := gitTest(t, repo.path, "rev-parse", "HEAD"); actual != local {
 		t.Fatalf("local commit changed from %s to %s", local, actual)
+	}
+}
+
+func TestDiscardBeforeUpdate(t *testing.T) {
+	for _, subcommand := range []string{"pull", "main"} {
+		t.Run(subcommand, func(t *testing.T) {
+			_, _, upstream, repo := fixture(t)
+			t.Chdir(repo.path)
+			initial := gitTest(t, repo.path, "rev-parse", "HEAD")
+			if subcommand == "main" {
+				gitTest(t, repo.path, "switch", "-c", "topic")
+				gitTest(t, repo.path, "commit", "--allow-empty", "-m", "Local topic commit")
+			}
+			current := gitTest(t, repo.path, "rev-parse", "HEAD")
+			write(t, filepath.Join(repo.path, "shared"), "staged")
+			gitTest(t, repo.path, "add", "shared")
+			write(t, filepath.Join(repo.path, "shared"), "unstaged")
+			write(t, filepath.Join(repo.path, "new-file"), "untracked")
+			write(t, filepath.Join(repo.path, "ignored"), "keep")
+			write(t, gitTest(t, repo.path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "ignored\n")
+			write(t, filepath.Join(upstream, "shared"), "upstream")
+			write(t, filepath.Join(upstream, "new-file"), "upstream file")
+			gitTest(t, upstream, "add", ".")
+			gitTest(t, upstream, "commit", "-m", "Update upstream")
+			gitTest(t, upstream, "push")
+
+			command := newCommand()
+			command.SetArgs([]string{subcommand, "--force"})
+			var output bytes.Buffer
+			command.SetOut(&output)
+			if err := command.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("%v\n%s", err, &output)
+			}
+			if branch := gitTest(t, repo.path, "branch", "--show-current"); branch != "stable" {
+				t.Fatalf("branch = %q", branch)
+			}
+			if tip := gitTest(t, repo.path, "rev-parse", "HEAD"); tip == initial || tip != gitTest(t, upstream, "rev-parse", "HEAD") {
+				t.Fatalf("unexpected fast-forward target %s", tip)
+			}
+			if status := gitTest(t, repo.path, "status", "--porcelain"); status != "" {
+				t.Fatalf("status = %q", status)
+			}
+			if content, err := os.ReadFile(filepath.Join(repo.path, "ignored")); err != nil || string(content) != "keep" {
+				t.Fatalf("ignored file = %q, %v", content, err)
+			}
+			if subcommand == "main" && gitTest(t, repo.path, "rev-parse", "topic") != current {
+				t.Fatal("main changed the topic commit")
+			}
+		})
+	}
+}
+
+func TestDiscardWithNoTrackedFiles(t *testing.T) {
+	_, _, upstream, repo := fixture(t)
+	gitTest(t, upstream, "rm", "shared")
+	gitTest(t, upstream, "commit", "-m", "Empty the checkout")
+	gitTest(t, upstream, "push")
+	gitTest(t, repo.path, "pull", "--ff-only")
+	write(t, filepath.Join(repo.path, "local"), "untracked")
+
+	if result := pull(t.Context(), repo, true); result.status != ok {
+		t.Fatalf("pull = %+v", result)
+	}
+	if status := gitTest(t, repo.path, "status", "--porcelain"); status != "" {
+		t.Fatalf("status = %q", status)
+	}
+}
+
+func TestDiscardKeepsEditsWhenUpdateIsUnavailable(t *testing.T) {
+	_, _, upstream, repo := fixture(t)
+	t.Chdir(repo.path)
+	gitTest(t, repo.path, "commit", "--allow-empty", "-m", "Local commit")
+	gitTest(t, upstream, "commit", "--allow-empty", "-m", "Upstream commit")
+	gitTest(t, upstream, "push")
+	write(t, filepath.Join(repo.path, "shared"), "keep")
+	write(t, filepath.Join(repo.path, "untracked"), "keep")
+
+	for _, reason := range []string{"have diverged", "does not appear to be a git repository"} {
+		if reason != "have diverged" {
+			gitTest(t, repo.path, "remote", "set-url", "origin", filepath.Join(repo.path, "missing.git"))
+		}
+		for _, subcommand := range []string{"pull", "main"} {
+			command := newCommand()
+			command.SetArgs([]string{subcommand, "--force"})
+			var output bytes.Buffer
+			command.SetOut(&output)
+			if err := command.ExecuteContext(t.Context()); err != errFailed || !strings.Contains(output.String(), reason) {
+				t.Fatalf("%s = %v\n%s", subcommand, err, &output)
+			}
+			for _, name := range []string{"shared", "untracked"} {
+				content, err := os.ReadFile(filepath.Join(repo.path, name))
+				if err != nil || string(content) != "keep" {
+					t.Fatalf("%s changed %s to %q, %v", subcommand, name, content, err)
+				}
+			}
+		}
 	}
 }
 

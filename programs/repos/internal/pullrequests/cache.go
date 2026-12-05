@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,8 +19,8 @@ type snapshot struct {
 }
 
 // NewGitHub uses a private, best-effort snapshot in the user cache directory.
-func NewGitHub(timings *slog.Logger) GitHub {
-	source := GitHub{timings: timings}
+func NewGitHub() GitHub {
+	var source GitHub
 	if directory, err := os.UserCacheDir(); err == nil {
 		source.cachePath = filepath.Join(directory, "repos", "pull-requests-v1.json")
 	}
@@ -29,27 +28,21 @@ func NewGitHub(timings *slog.Logger) GitHub {
 }
 
 func (source GitHub) PrepareList(ctx context.Context) rexplugin.ListRefresh {
-	started := time.Now()
 	localContext, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	localToken := authToken(localContext, "--no-refresh")
 	scope := credentialScope(localToken)
 	saved := source.readSnapshot(scope)
-	if saved == nil {
-		source.recordTiming("Local snapshot miss", started)
-	} else {
-		source.recordTiming("Saved rows ready", started)
-	}
 	return rexplugin.ListRefresh{
 		Scope: scope,
 		Saved: saved,
 		Load: func(ctx context.Context) (rexplugin.List, string, error) {
-			return source.refresh(ctx, started, localToken)
+			return source.refresh(ctx, localToken)
 		},
 	}
 }
 
-func (source GitHub) refresh(ctx context.Context, started time.Time, localToken string) (rexplugin.List, string, error) {
+func (source GitHub) refresh(ctx context.Context, localToken string) (rexplugin.List, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// Let gh refresh an expiring credential, then use that same credential for
@@ -65,17 +58,13 @@ func (source GitHub) refresh(ctx context.Context, started time.Time, localToken 
 			return runGitHub(ctx, token, arguments...)
 		}
 	}
-	list, complete, err := source.list(ctx, request)
+	list, complete, err := listPullRequests(ctx, request)
 	if err != nil {
-		source.recordTiming("Refresh failed", started)
 		return list, scope, err
 	}
 	if complete {
 		list.UpdatedAt = time.Now()
 		source.writeSnapshot(scope, list)
-		source.recordTiming("Fresh rows ready", started)
-	} else {
-		source.recordTiming("Partial rows ready", started)
 	}
 	return list, scope, nil
 }
@@ -129,11 +118,5 @@ func (source GitHub) writeSnapshot(scope string, list rexplugin.List) {
 	closeError := file.Close()
 	if encodeError == nil && closeError == nil {
 		_ = os.Rename(file.Name(), source.cachePath)
-	}
-}
-
-func (source GitHub) recordTiming(stage string, started time.Time) {
-	if source.timings != nil {
-		source.timings.Info(stage, "elapsed", time.Since(started))
 	}
 }

@@ -43,7 +43,7 @@ func showBranch(ctx context.Context, repo repository) result {
 	return result{branch: "detached at " + tip, status: ok}
 }
 
-func pull(ctx context.Context, repo repository) result {
+func pull(ctx context.Context, repo repository, discard bool) result {
 	path := repo.path
 	branch, err := currentBranch(ctx, path)
 	if err != nil {
@@ -67,13 +67,21 @@ func pull(ctx context.Context, repo repository) result {
 	if err != nil {
 		return failure(branch, err)
 	}
+	if discard {
+		if !isAncestor(ctx, path, previous, target) && !isAncestor(ctx, path, target, previous) {
+			return failure(branch, fmt.Errorf("local and upstream %s have diverged", branch))
+		}
+		if err := discardChanges(ctx, path); err != nil {
+			return failure(branch, err)
+		}
+	}
 	if err := fastForward(ctx, path, target); err != nil {
 		return failure(branch, err)
 	}
 	return updateResult(ctx, path, branch, previous, target, false)
 }
 
-func switchToDefault(ctx context.Context, repo repository) result {
+func switchToDefault(ctx context.Context, repo repository, discard bool) result {
 	path := repo.path
 	branch, err := currentBranch(ctx, path)
 	if err != nil {
@@ -83,7 +91,7 @@ func switchToDefault(ctx context.Context, repo repository) result {
 	if err != nil {
 		return failure(branch, err)
 	}
-	if changed {
+	if changed && !discard {
 		return result{branch: branch, status: skipped, detail: "Uncommitted changes"}
 	}
 	remote, err := defaultRemote(ctx, path)
@@ -116,6 +124,11 @@ func switchToDefault(ctx context.Context, repo repository) result {
 		if trackingTip != target {
 			return failure(branch, fmt.Errorf("remote-tracking branch did not match the fetched default branch"))
 		}
+		if changed {
+			if err := discardChanges(ctx, path); err != nil {
+				return failure(branch, err)
+			}
+		}
 		if _, err := git(ctx, path, "switch", "--no-overwrite-ignore", "--track", "-c", head.branch, remoteRef); err != nil {
 			return failure(branch, err)
 		}
@@ -123,6 +136,11 @@ func switchToDefault(ctx context.Context, repo repository) result {
 	}
 	if !isAncestor(ctx, path, previous, target) && !isAncestor(ctx, path, target, previous) {
 		return failure(branch, fmt.Errorf("local and upstream %s have diverged", head.branch))
+	}
+	if changed {
+		if err := discardChanges(ctx, path); err != nil {
+			return failure(branch, err)
+		}
 	}
 	if branch != head.branch {
 		if _, err := git(ctx, path, "switch", "--no-overwrite-ignore", "--", head.branch); err != nil {

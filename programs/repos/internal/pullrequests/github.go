@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,7 +18,6 @@ import (
 
 type GitHub struct {
 	cachePath string
-	timings   *slog.Logger
 }
 
 const searchLimit = 1000
@@ -39,17 +37,15 @@ type searchPage struct {
 	}
 }
 
-func (source GitHub) List(ctx context.Context) (rexplugin.List, error) {
+func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	list, _, err := source.list(ctx, github)
+	list, _, err := listPullRequests(ctx, github)
 	return list, err
 }
 
-func (source GitHub) list(ctx context.Context, request githubRequest) (rexplugin.List, bool, error) {
-	started := time.Now()
+func listPullRequests(ctx context.Context, request githubRequest) (rexplugin.List, bool, error) {
 	login, err := request(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
-	source.recordTiming("GitHub account lookup", started)
 	if err != nil {
 		return rexplugin.List{}, false, fmt.Errorf("find signed-in GitHub account: %w", err)
 	}
@@ -59,10 +55,8 @@ func (source GitHub) list(ctx context.Context, request githubRequest) (rexplugin
 	}
 	search := "is:pr is:open author:" + account
 	var pages []searchPage
-	started = time.Now()
 	err = request.readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
 		"-f", "q="+search, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=100")
-	source.recordTiming("GitHub PR search", started)
 	if err != nil {
 		return rexplugin.List{}, false, fmt.Errorf("list open pull requests: %w", err)
 	}
@@ -105,9 +99,7 @@ func (source GitHub) list(ctx context.Context, request githubRequest) (rexplugin
 	} else if len(list.Items) < total && list.Notice == "" {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs reported by GitHub.", len(list.Items), total)
 	}
-	started = time.Now()
 	states, statusErrors := loadStatuses(ctx, request, ids)
-	source.recordTiming("GitHub CI and review status", started)
 	if err := ctx.Err(); err != nil {
 		return rexplugin.List{}, false, err
 	}

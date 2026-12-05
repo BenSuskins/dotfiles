@@ -2,10 +2,8 @@ package pullrequests_test
 
 import (
 	"bytes"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/BenSuskins/dotfiles/programs/repos/internal/pullrequests"
@@ -37,8 +35,7 @@ esac
 	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var timings bytes.Buffer
-	plugin := pullrequests.NewGitHub(slog.New(slog.NewTextHandler(&timings, nil)))
+	plugin := pullrequests.NewGitHub()
 	cold := plugin.PrepareList(t.Context())
 	if cold.Saved != nil || cold.Scope == "" {
 		t.Fatal("expected a credential and no snapshot on first open")
@@ -48,7 +45,7 @@ esac
 		t.Fatalf("cold refresh did not load and timestamp the PR list: %v", err)
 	}
 
-	reopened := pullrequests.NewGitHub(nil).PrepareList(t.Context())
+	reopened := pullrequests.NewGitHub().PrepareList(t.Context())
 	if reopened.Saved == nil || len(reopened.Saved.Items) != 1 || !reopened.Saved.UpdatedAt.Equal(list.UpdatedAt) {
 		t.Fatal("a new dashboard did not load the saved list")
 	}
@@ -87,16 +84,5 @@ esac
 	t.Setenv("FIXTURE_TOKEN", "")
 	if missing := plugin.PrepareList(t.Context()); missing.Scope != "" || missing.Saved != nil {
 		t.Fatal("an unknown credential could see the original snapshot")
-	}
-
-	for _, stage := range []string{"Local snapshot miss", "GitHub account lookup", "GitHub PR search", "GitHub CI and review status", "Fresh rows ready"} {
-		if !strings.Contains(timings.String(), stage) {
-			t.Errorf("missing timing for %s", stage)
-		}
-	}
-	for _, private := range []string{"first-fixture-token", "octocat", "Private fixture PR"} {
-		if strings.Contains(timings.String(), private) {
-			t.Fatal("timings include private data")
-		}
 	}
 }

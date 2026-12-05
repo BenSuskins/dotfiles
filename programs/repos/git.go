@@ -100,6 +100,20 @@ func dirty(ctx context.Context, path string) (bool, error) {
 	return status != "", err
 }
 
+func discardChanges(ctx context.Context, path string) error {
+	tracked, err := git(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=dirty")
+	if err != nil {
+		return err
+	}
+	if tracked != "" {
+		if _, err := git(ctx, path, "restore", "--source=HEAD", "--staged", "--worktree", "--no-recurse-submodules", "--", "."); err != nil {
+			return err
+		}
+	}
+	_, err = git(ctx, path, "clean", "-fd")
+	return err
+}
+
 type remoteHead struct {
 	branch string
 	tip    string
