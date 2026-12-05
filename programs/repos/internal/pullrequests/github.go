@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BenSuskins/dotfiles/repos/internal/links"
+	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
 )
 
 type GitHub struct{}
@@ -24,40 +24,40 @@ const changedFilesLimit = 3000
 type searchPage struct {
 	Total      int  `json:"total_count"`
 	Incomplete bool `json:"incomplete_results"`
-	Items      []searchItem
+	Items      []struct {
+		Title      string
+		NodeID     string `json:"node_id"`
+		Number     int
+		Repository string `json:"repository_url"`
+		URL        string `json:"html_url"`
+		Draft      bool
+		UpdatedAt  time.Time `json:"updated_at"`
+	}
 }
 
-type searchItem struct {
-	ID         string `json:"node_id"`
-	Title      string
-	Repository string `json:"repository_url"`
-	URL        string `json:"html_url"`
-	Draft      bool
-}
-
-func (GitHub) List(ctx context.Context) (links.List, error) {
+func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	login, err := github(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
 	if err != nil {
-		return links.List{}, fmt.Errorf("find signed-in GitHub account: %w", err)
+		return rexplugin.List{}, fmt.Errorf("find signed-in GitHub account: %w", err)
 	}
 	account := strings.TrimSpace(string(login))
 	if account == "" {
-		return links.List{}, errors.New("GitHub returned no signed-in account")
+		return rexplugin.List{}, errors.New("GitHub returned no signed-in account")
 	}
 	search := "is:pr is:open author:" + account
 	var pages []searchPage
 	err = readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
 		"-f", "q="+search, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=100")
 	if err != nil {
-		return links.List{}, fmt.Errorf("list open pull requests: %w", err)
+		return rexplugin.List{}, fmt.Errorf("list open pull requests: %w", err)
 	}
-	var list links.List
-	var total int
-	var candidates []searchItem
-	var ids []string
+	var list rexplugin.List
+	var total, drafts int
 	seen := make(map[string]bool)
+	var ids []string
+	positions := make(map[string]int)
 	for _, page := range pages {
 		total = max(total, page.Total)
 		if page.Incomplete {
@@ -68,30 +68,38 @@ func (GitHub) List(ctx context.Context) (links.List, error) {
 				continue
 			}
 			seen[candidate.URL] = true
-			candidates = append(candidates, candidate)
-			if candidate.ID != "" {
-				ids = append(ids, candidate.ID)
+			subtitle := fmt.Sprintf("%s#%d", strings.TrimPrefix(candidate.Repository, "https://api.github.com/repos/"), candidate.Number)
+			if !candidate.UpdatedAt.IsZero() {
+				subtitle += " · updated " + candidate.UpdatedAt.Local().Format("Jan 2, 15:04")
 			}
+			var badge rexplugin.Badge
+			if candidate.Draft {
+				drafts++
+				badge = rexplugin.Badge{Label: "Draft", Tone: rexplugin.Neutral}
+			}
+			if candidate.NodeID != "" {
+				ids = append(ids, candidate.NodeID)
+				positions[candidate.NodeID] = len(list.Items)
+			}
+			list.Items = append(list.Items, rexplugin.Item{Title: candidate.Title, URL: candidate.URL, Subtitle: subtitle, Badge: badge})
 		}
 	}
-	summaries := loadSummaries(ctx, ids)
-	for _, candidate := range candidates {
-		summary := summaries[candidate.ID]
-		repository := strings.TrimPrefix(candidate.Repository, "https://api.github.com/repos/")
-		list.Items = append(list.Items, links.Item{
-			Title: candidate.Title,
-			URL:   candidate.URL,
-			Metadata: []links.Label{
-				{Text: repository, Tone: links.ToneInformation},
-				summary.ciLabel(),
-				summary.reviewLabel(candidate.Draft),
-			},
-		})
-	}
+	list.Summary = fmt.Sprintf("%d open · %d draft", len(list.Items), drafts)
 	if total > searchLimit {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs. GitHub search caps results at %d.", len(list.Items), total, searchLimit)
 	} else if len(list.Items) < total && list.Notice == "" {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs reported by GitHub.", len(list.Items), total)
+	}
+	states := loadStatuses(ctx, ids)
+	for id, index := range positions {
+		item := &list.Items[index]
+		item.Statuses = states[id].badges(item.Badge.Label == "Draft")
+	}
+	if len(states) < len(list.Items) {
+		if list.Notice != "" {
+			list.Notice += " "
+		}
+		list.Notice += "CI and review status unavailable for some PRs."
 	}
 	return list, nil
 }
@@ -109,23 +117,23 @@ type overview struct {
 	}
 }
 
-func (details overview) text() string {
-	state := "Ready for review"
+func (details overview) sections() []rexplugin.Section {
+	state := rexplugin.Badge{Label: "Ready for review", Tone: rexplugin.Informational}
 	if details.IsDraft {
-		state = "Draft"
+		state = rexplugin.Badge{Label: "Draft", Tone: rexplugin.Neutral}
 	}
-	review := details.ReviewDecision
-	if review == "" {
-		review = "No review decision"
+	review := reviewBadge(details.ReviewDecision)
+	if review.Label == "" {
+		review.Label = "No review decision"
 	}
 	description := details.Body
 	if strings.TrimSpace(description) == "" {
 		description = "No description."
 	}
-	lines := []string{state, strings.ReplaceAll(review, "_", " "), "", description, "", "CI checks"}
-	if len(details.StatusCheckRollup) == 0 {
-		lines = append(lines, "No checks reported.")
-	}
+	overview := rexplugin.Section{Title: "Overview", Entries: []rexplugin.DetailEntry{
+		{Badge: state}, {Badge: review}, {}, {Text: description},
+	}}
+	checks := rexplugin.Section{Title: "CI checks"}
 	for _, check := range details.StatusCheckRollup {
 		name, outcome := check.Name, check.Conclusion
 		if name == "" {
@@ -137,9 +145,12 @@ func (details overview) text() string {
 		if outcome == "" {
 			outcome = check.Status
 		}
-		lines = append(lines, name+" · "+strings.ReplaceAll(outcome, "_", " "))
+		checks.Entries = append(checks.Entries, rexplugin.DetailEntry{Text: name, Badge: checkBadge(outcome)})
 	}
-	return strings.Join(lines, "\n")
+	if len(checks.Entries) == 0 {
+		checks.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "No checks reported"}}}
+	}
+	return []rexplugin.Section{overview, checks}
 }
 
 type changedFile struct {
@@ -164,7 +175,7 @@ func (entry discussionEntry) time() time.Time {
 	return entry.Created
 }
 
-func (entry discussionEntry) text() string {
+func (entry discussionEntry) detail() rexplugin.DetailEntry {
 	name := entry.User.Login
 	if name == "" {
 		name = "Unknown account"
@@ -172,19 +183,16 @@ func (entry discussionEntry) text() string {
 	if !entry.time().IsZero() {
 		name += " · " + entry.time().Local().Format("2006-01-02 15:04")
 	}
-	if entry.State != "" {
-		name += " · " + strings.ReplaceAll(entry.State, "_", " ")
-	}
 	if entry.Path != "" {
 		name += " · " + entry.Path
 	}
-	if strings.TrimSpace(entry.Body) == "" {
-		return name
+	if strings.TrimSpace(entry.Body) != "" {
+		name += "\n" + entry.Body
 	}
-	return name + "\n" + entry.Body
+	return rexplugin.DetailEntry{Text: name, Badge: reviewBadge(entry.State)}
 }
 
-func (GitHub) Details(ctx context.Context, item links.Item) ([]links.Section, error) {
+func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Section, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	pull, issue, err := endpoints(item.URL)
@@ -196,26 +204,27 @@ func (GitHub) Details(ctx context.Context, item links.Item) ([]links.Section, er
 	if err := readJSON(ctx, &summary, "pr", "view", item.URL, "--json", "body,isDraft,reviewDecision,statusCheckRollup"); err != nil {
 		return nil, fmt.Errorf("load pull request overview: %w", err)
 	}
-	sections := []links.Section{{Title: "Overview", Text: summary.text()}}
+	sections := summary.sections()
 
 	files, err := readPages[changedFile](ctx, pull+"/files")
 	if err != nil {
-		sections = append(sections, links.Section{Title: "Changed files", Text: "Could not load files: " + err.Error()})
+		sections = append(sections, rexplugin.Section{Title: "Changed files", Entries: []rexplugin.DetailEntry{{Text: err.Error(), Badge: rexplugin.Badge{Label: "Could not load files", Tone: rexplugin.Negative}}}})
 	} else {
 		names := make([]string, 0, len(files))
 		for _, file := range files {
 			names = append(names, file.Filename)
 		}
+		section := rexplugin.Section{Title: "Changed files", Text: strings.Join(names, "\n")}
 		if len(names) == 0 {
-			names = append(names, "No changed files.")
+			section.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "No changed files"}}}
 		} else if len(files) >= changedFilesLimit {
-			names = append(names, "", "GitHub may omit files beyond its changed-file limit.")
+			section.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "File list may be incomplete", Tone: rexplugin.Warning}}}
 		}
-		sections = append(sections, links.Section{Title: "Changed files", Text: strings.Join(names, "\n")})
+		sections = append(sections, section)
 	}
 
 	var discussion []discussionEntry
-	var messages []string
+	var messages []rexplugin.DetailEntry
 	for _, stream := range []struct{ name, endpoint string }{
 		{"comments", issue + "/comments"},
 		{"reviews", pull + "/reviews"},
@@ -223,7 +232,7 @@ func (GitHub) Details(ctx context.Context, item links.Item) ([]links.Section, er
 	} {
 		entries, err := readPages[discussionEntry](ctx, stream.endpoint)
 		if err != nil {
-			messages = append(messages, "Could not load "+stream.name+": "+err.Error())
+			messages = append(messages, rexplugin.DetailEntry{Text: err.Error(), Badge: rexplugin.Badge{Label: "Could not load " + stream.name, Tone: rexplugin.Negative}})
 		}
 		discussion = append(discussion, entries...)
 	}
@@ -232,13 +241,16 @@ func (GitHub) Details(ctx context.Context, item links.Item) ([]links.Section, er
 	})
 	for _, entry := range discussion {
 		if entry.State != "PENDING" {
-			messages = append(messages, entry.text())
+			if len(messages) > 0 {
+				messages = append(messages, rexplugin.DetailEntry{})
+			}
+			messages = append(messages, entry.detail())
 		}
 	}
 	if len(messages) == 0 {
-		messages = append(messages, "No discussion yet.")
+		messages = append(messages, rexplugin.DetailEntry{Badge: rexplugin.Badge{Label: "No discussion yet"}})
 	}
-	return append(sections, links.Section{Title: "Discussion", Text: strings.Join(messages, "\n\n")}), nil
+	return append(sections, rexplugin.Section{Title: "Discussion", Entries: messages}), nil
 }
 
 func endpoints(rawURL string) (string, string, error) {

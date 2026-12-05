@@ -1,11 +1,8 @@
-package links
+package rexplugin
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 	"os"
-	"os/exec"
 	"strings"
 	"unicode"
 
@@ -13,35 +10,14 @@ import (
 	"github.com/clipperhouse/displaywidth"
 )
 
-// Source supplies the links and detail sections for a plugin.
-type Source interface {
-	List(context.Context) (List, error)
-	Details(context.Context, Item) ([]Section, error)
-}
-
-type List struct {
-	Items  []Item
-	Notice string
-}
-
-type Item struct {
-	Title    string
-	URL      string
-	Metadata []Label
-}
-
-type Section struct {
-	Title string
-	Text  string
-}
-
 type model struct {
 	context context.Context
 	title   string
 	source  Source
+	actions Actions
 
 	width, height int
-	color         bool
+	noColor       bool
 	selected      int
 	offset        int
 	list          List
@@ -55,7 +31,7 @@ type model struct {
 	sections      []Section
 
 	actionRequest uint64
-	feedback      string
+	feedback      Badge
 }
 
 type listed struct {
@@ -71,12 +47,12 @@ type detailed struct {
 
 type acted struct {
 	request  uint64
-	feedback string
+	feedback Badge
 }
 
-// New gives a link plugin a list, detail view, and the default link actions.
-func New(ctx context.Context, title string, source Source) tea.Model {
-	return model{context: ctx, title: title, source: source, listLoading: true, color: os.Getenv("NO_COLOR") == ""}
+// New creates an alternate-screen dashboard for the supplied plugin ports.
+func New(ctx context.Context, title string, source Source, actions Actions) tea.Model {
+	return model{context: ctx, title: title, source: source, actions: actions, noColor: os.Getenv("NO_COLOR") != "", listLoading: true}
 }
 
 func (view model) Init() tea.Cmd {
@@ -146,10 +122,20 @@ func (view model) key(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "c", "o":
+		if view.actions == nil {
+			return view, nil
+		}
+		action, success, failure := view.actions.Copy, "Copied title and link.", "Could not copy link"
+		if key == "o" {
+			action, success, failure = view.actions.Open, "Opened link in browser.", "Could not open link"
+		}
 		view.actionRequest++
-		view.feedback = ""
+		view.feedback = Badge{}
 		return view, func() tea.Msg {
-			return acted{request: view.actionRequest, feedback: linkAction(view.context, key, item)}
+			if err := action(view.context, item); err != nil {
+				return acted{request: view.actionRequest, feedback: Badge{Label: failure + ": " + err.Error(), Tone: Negative}}
+			}
+			return acted{request: view.actionRequest, feedback: Badge{Label: success, Tone: Positive}}
 		}
 	}
 	return view, nil
@@ -158,11 +144,10 @@ func (view model) key(key string) (tea.Model, tea.Cmd) {
 func (view model) move(key string) model {
 	position := &view.selected
 	last := len(view.list.Items) - 1
-	page := view.listPageSize()
 	if view.detail {
 		position = &view.offset
-		page = max(1, view.contentHeight())
-		last = len(view.detailLines()) - page
+		last = max(0, len(view.detailLines())-view.layout().body)
+		*position = min(*position, last)
 	}
 	switch key {
 	case "up", "k":
@@ -170,9 +155,9 @@ func (view model) move(key string) model {
 	case "down", "j":
 		*position++
 	case "pgup":
-		*position -= page
+		*position -= view.pageSize()
 	case "pgdown":
-		*position += page
+		*position += view.pageSize()
 	case "home":
 		*position = 0
 	case "end":
@@ -182,23 +167,69 @@ func (view model) move(key string) model {
 	return view
 }
 
-func (view model) detailLines() []string {
+func (view model) detailLines() []detailLine {
 	if view.detailLoading {
-		return []string{"Loading details…"}
+		return []detailLine{{text: "◌ Loading details…", style: accent}}
 	}
 	if view.detailError != nil {
-		return []string{view.detailError.Error(), "Press Enter to retry."}
+		return []detailLine{{text: "× " + view.detailError.Error(), style: failure}, {text: "Press Enter to retry.", style: muted}}
 	}
-	var lines []string
-	for _, section := range view.sections {
-		lines = append(lines, section.Title, "")
-		for _, line := range strings.Split(strings.ReplaceAll(section.Text, "\r\n", "\n"), "\n") {
-			lines = append(lines, wrapLine(singleLine(line), max(1, view.width))...)
+	var lines []detailLine
+	width := view.lineWidth()
+	indent := ""
+	if width >= 26 {
+		indent = "   "
+		width -= len(indent)
+	}
+	for index, section := range view.sections {
+		if index > 0 {
+			lines = append(lines, detailLine{})
 		}
-		lines = append(lines, "")
+		lines = append(lines, detailLine{text: "›  " + section.Title, style: "1;" + groupAccent(index)})
+		if section.Text != "" {
+			lines = appendDetailEntry(lines, DetailEntry{Text: section.Text}, width, indent)
+		}
+		for _, entry := range section.Entries {
+			lines = appendDetailEntry(lines, entry, width, indent)
+		}
 	}
 	if len(lines) == 0 {
-		return []string{"No details available."}
+		return []detailLine{{text: "· No details available.", style: muted}}
+	}
+	return lines
+}
+
+func appendDetailEntry(lines []detailLine, entry DetailEntry, width int, indent string) []detailLine {
+	indicator, style := indicatorText(entry.Badge)
+	var prefix string
+	firstWidth := width
+	if indicator != "" {
+		needed := displaywidth.String(indicator) + 2
+		if entry.Text != "" && width-needed >= 12 {
+			prefix = indent + paint(style, indicator) + "  "
+			firstWidth -= needed
+		} else {
+			lines = append(lines, detailLine{text: indent + fit(indicator, width), style: style})
+			if entry.Text == "" {
+				return lines
+			}
+		}
+	}
+	for index, part := range strings.Split(strings.ReplaceAll(entry.Text, "\r\n", "\n"), "\n") {
+		if index == 0 && prefix != "" {
+			wrapped := wrapLine(singleLine(part), firstWidth)
+			lines = append(lines, detailLine{text: wrapped[0], style: primary, prefix: prefix})
+			for _, text := range wrapped[1:] {
+				lines = append(lines, detailLine{text: indent + text, style: primary})
+			}
+			continue
+		}
+		for _, text := range wrapLine(singleLine(part), max(1, width)) {
+			if text != "" {
+				text = indent + text
+			}
+			lines = append(lines, detailLine{text: text, style: primary})
+		}
 	}
 	return lines
 }
@@ -232,23 +263,4 @@ func singleLine(text string) string {
 		}
 		return character
 	}, text)
-}
-
-func linkAction(ctx context.Context, key string, item Item) string {
-	address, err := url.Parse(item.URL)
-	if err != nil || address.Hostname() == "" || (address.Scheme != "http" && address.Scheme != "https") {
-		return "This item has no valid web link."
-	}
-	if key == "c" {
-		command := exec.CommandContext(ctx, "/usr/bin/pbcopy")
-		command.Stdin = strings.NewReader(singleLine(item.Title) + "\n" + address.String())
-		if err := command.Run(); err != nil {
-			return fmt.Sprintf("Could not copy link: %v", err)
-		}
-		return "Copied title and link."
-	}
-	if err := exec.CommandContext(ctx, "/usr/bin/open", address.String()).Run(); err != nil {
-		return fmt.Sprintf("Could not open link: %v", err)
-	}
-	return "Opened link in browser."
 }
