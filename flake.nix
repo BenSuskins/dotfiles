@@ -1,5 +1,5 @@
 {
-  description = "Configuration for MacOS";
+  description = "Developer dotfiles for macOS and the Linux AI host";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -114,6 +114,18 @@
           email = "tbd";
         };
       };
+      agents = import ./programs/agents {
+        inherit (nixpkgs) lib;
+        inherit
+          mattpocock-skills
+          golang-skills
+          caldoai-skills
+          ecc-skills
+          pstack
+          rea
+          ;
+        inherit apple-design ui-ux-pro-max;
+      };
       system = "aarch64-darwin";
       hosts = [
         "personal"
@@ -125,18 +137,7 @@
           inherit system;
           specialArgs = {
             inherit self;
-            agents = import ./programs/agents {
-              inherit (nixpkgs) lib;
-              inherit
-                mattpocock-skills
-                golang-skills
-                caldoai-skills
-                ecc-skills
-                pstack
-                rea
-                ;
-              inherit apple-design ui-ux-pro-max;
-            };
+            inherit agents;
             userInfo = userInfo.${host};
             hostRole = host;
           };
@@ -184,5 +185,15 @@
     in
     {
       darwinConfigurations = nixpkgs.lib.genAttrs hosts (host: mkDarwinConfig host);
+      homeConfigurations.ai = home-manager.lib.homeManagerConfiguration {
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        extraSpecialArgs = {
+          inherit agents;
+          userInfo = userInfo.personal // {
+            username = "ai";
+          };
+        };
+        modules = [ ./hosts/ai ];
+      };
     };
 }

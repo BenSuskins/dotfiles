@@ -13,7 +13,19 @@ if not vim.uv.fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- Home Manager can link the config directory to the read-only Nix store.
+local configdir = vim.fn.stdpath("config")
+local lockfile = configdir .. "/lazy-lock.json"
+if vim.fn.filewritable(configdir) ~= 2 then
+  lockfile = vim.fn.stdpath("state") .. "/lazy-lock.json"
+  if not vim.uv.fs_stat(lockfile) then
+    vim.fn.mkdir(vim.fn.stdpath("state"), "p")
+    assert(vim.uv.fs_copyfile(configdir .. "/lazy-lock.json", lockfile))
+  end
+end
+
 require("lazy").setup({
+  lockfile = lockfile,
   spec = { { import = "plugins" } },
   -- Plugins load at startup unless a spec says otherwise. There are twenty of
   -- them; the milliseconds saved by lazy-loading cost more in confusion than
