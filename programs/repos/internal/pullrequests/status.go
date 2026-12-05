@@ -25,8 +25,9 @@ type pullStatus struct {
 
 // Batch the head check rollup and review decision for the PRs already returned
 // by search. Results are keyed by node ID to preserve the original list order.
-func loadStatuses(ctx context.Context, ids []string) map[string]pullStatus {
+func loadStatuses(ctx context.Context, request githubRequest, ids []string) (map[string]pullStatus, bool) {
 	states := make(map[string]pullStatus, len(ids))
+	partial := false
 	for batch := range slices.Chunk(ids, 50) {
 		if ctx.Err() != nil {
 			break
@@ -49,7 +50,8 @@ func loadStatuses(ctx context.Context, ids []string) map[string]pullStatus {
 			}
 		}
 		// GitHub may return data alongside GraphQL errors.
-		output, _ := github(ctx, "api", "--hostname", "github.com", "graphql", "-f", "query="+query)
+		output, err := request(ctx, "api", "--hostname", "github.com", "graphql", "-f", "query="+query)
+		partial = partial || err != nil
 		if err := json.Unmarshal(output, &response); err != nil {
 			continue
 		}
@@ -59,7 +61,7 @@ func loadStatuses(ctx context.Context, ids []string) map[string]pullStatus {
 			}
 		}
 	}
-	return states
+	return states, partial
 }
 
 func (status pullStatus) badges(draft bool) []rexplugin.Badge {

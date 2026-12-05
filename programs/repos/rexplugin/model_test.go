@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
@@ -197,5 +198,107 @@ func TestNoColorKeepsStatusIcons(t *testing.T) {
 	content := model.View().Content
 	if sgr.MatchString(content) || !strings.Contains(content, "✓ CI passed") {
 		t.Fatalf("expected status icons without ANSI color: %q", content)
+	}
+}
+
+type refreshSource struct {
+	bookmarks
+	list rexplugin.List
+	err  error
+}
+
+func (source *refreshSource) List(context.Context) (rexplugin.List, error) {
+	return source.list, source.err
+}
+
+func TestRefreshKeepsSelectedRowsAndOpenDetailsUsable(t *testing.T) {
+	first := rexplugin.Item{Title: "First PR", URL: "first"}
+	second := rexplugin.Item{Title: "Second PR", URL: "second"}
+	source := &refreshSource{list: rexplugin.List{Items: []rexplugin.Item{first, second}}}
+	model := rexplugin.New(t.Context(), "Pull requests", source, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	model, _ = model.Update(model.Init()())
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	source.list.Items = []rexplugin.Item{second, first}
+	model, refresh := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if !strings.Contains(model.View().Content, "Second PR") {
+		t.Fatal("refresh hid the current rows")
+	}
+	model, details := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if details == nil {
+		t.Fatal("could not open a PR during refresh")
+	}
+	model, _ = model.Update(refresh())
+	model, _ = model.Update(details())
+	if !strings.Contains(model.View().Content, "Includes Second PR") {
+		t.Fatal("refresh changed the open details")
+	}
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if !strings.Contains(sgr.ReplaceAllString(model.View().Content, ""), "▌› Second PR") {
+		t.Fatal("refresh did not preserve selection by URL")
+	}
+
+	source.err = context.DeadlineExceeded
+	model, refresh = model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	model, _ = model.Update(refresh())
+	if content := model.View().Content; !strings.Contains(content, "Second PR") || !strings.Contains(content, "Refresh timed out") {
+		t.Fatalf("timeout should leave the saved rows and show a warning: %q", content)
+	}
+
+	source.err = nil
+	source.list.Items = nil
+	model, refresh = model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	model, details = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	model, _ = model.Update(refresh())
+	model, _ = model.Update(details())
+	if !strings.Contains(model.View().Content, "Includes Second PR") {
+		t.Fatal("removing the last row invalidated the open details")
+	}
+}
+
+type cachedSource struct {
+	bookmarks
+	refresh rexplugin.ListRefresh
+}
+
+func (source *cachedSource) PrepareList(context.Context) rexplugin.ListRefresh {
+	return source.refresh
+}
+
+func TestCachedListShowsBeforeLiveResultAndClearsOnAccountChange(t *testing.T) {
+	source := &cachedSource{refresh: rexplugin.ListRefresh{
+		Scope: "first-account",
+		Saved: &rexplugin.List{
+			Items:     []rexplugin.Item{{Title: "Saved PR", URL: "saved"}},
+			UpdatedAt: time.Now(),
+		},
+		Load: func(context.Context) (rexplugin.List, string, error) {
+			return rexplugin.List{}, "first-account", context.DeadlineExceeded
+		},
+	}}
+	model := rexplugin.New(t.Context(), "Pull requests", source, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	model, load := model.Update(model.Init()())
+	if content := model.View().Content; !strings.Contains(content, "Saved PR") || !strings.Contains(content, "Refreshing") {
+		t.Fatalf("saved rows did not render before the live request: %q", content)
+	}
+	model, _ = model.Update(load())
+	if content := model.View().Content; !strings.Contains(content, "Saved PR") ||
+		!strings.Contains(content, "Refresh timed out") || !strings.Contains(content, "Last updated") {
+		t.Fatalf("timeout did not retain the saved rows and timestamp: %q", content)
+	}
+
+	source.refresh.Scope, source.refresh.Saved = "second-account", nil
+	source.refresh.Load = func(context.Context) (rexplugin.List, string, error) {
+		return rexplugin.List{Items: []rexplugin.Item{{Title: "Current PR", URL: "current"}}}, "second-account", nil
+	}
+	model, prepare := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	model, load = model.Update(prepare())
+	if strings.Contains(model.View().Content, "Saved PR") {
+		t.Fatal("refresh retained rows from the previous account")
+	}
+	model, _ = model.Update(load())
+	if !strings.Contains(model.View().Content, "Current PR") {
+		t.Fatal("refresh failed to render the current account's rows")
 	}
 }

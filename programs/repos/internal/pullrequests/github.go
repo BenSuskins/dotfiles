@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,7 +17,10 @@ import (
 	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
 )
 
-type GitHub struct{}
+type GitHub struct {
+	cachePath string
+	timings   *slog.Logger
+}
 
 const searchLimit = 1000
 const changedFilesLimit = 3000
@@ -35,25 +39,35 @@ type searchPage struct {
 	}
 }
 
-func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
+func (source GitHub) List(ctx context.Context) (rexplugin.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	login, err := github(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
+	list, _, err := source.list(ctx, github)
+	return list, err
+}
+
+func (source GitHub) list(ctx context.Context, request githubRequest) (rexplugin.List, bool, error) {
+	started := time.Now()
+	login, err := request(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
+	source.recordTiming("GitHub account lookup", started)
 	if err != nil {
-		return rexplugin.List{}, fmt.Errorf("find signed-in GitHub account: %w", err)
+		return rexplugin.List{}, false, fmt.Errorf("find signed-in GitHub account: %w", err)
 	}
 	account := strings.TrimSpace(string(login))
 	if account == "" {
-		return rexplugin.List{}, errors.New("GitHub returned no signed-in account")
+		return rexplugin.List{}, false, errors.New("GitHub returned no signed-in account")
 	}
 	search := "is:pr is:open author:" + account
 	var pages []searchPage
-	err = readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
+	started = time.Now()
+	err = request.readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
 		"-f", "q="+search, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=100")
+	source.recordTiming("GitHub PR search", started)
 	if err != nil {
-		return rexplugin.List{}, fmt.Errorf("list open pull requests: %w", err)
+		return rexplugin.List{}, false, fmt.Errorf("list open pull requests: %w", err)
 	}
 	var list rexplugin.List
+	incomplete := len(pages) == 0
 	var total, drafts int
 	seen := make(map[string]bool)
 	var ids []string
@@ -61,6 +75,7 @@ func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 	for _, page := range pages {
 		total = max(total, page.Total)
 		if page.Incomplete {
+			incomplete = true
 			list.Notice = "GitHub reported incomplete results."
 		}
 		for _, candidate := range page.Items {
@@ -90,7 +105,12 @@ func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 	} else if len(list.Items) < total && list.Notice == "" {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs reported by GitHub.", len(list.Items), total)
 	}
-	states := loadStatuses(ctx, ids)
+	started = time.Now()
+	states, statusErrors := loadStatuses(ctx, request, ids)
+	source.recordTiming("GitHub CI and review status", started)
+	if err := ctx.Err(); err != nil {
+		return rexplugin.List{}, false, err
+	}
 	for id, index := range positions {
 		item := &list.Items[index]
 		item.Statuses = states[id].badges(item.Badge.Label == "Draft")
@@ -101,7 +121,8 @@ func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 		}
 		list.Notice += "CI and review status unavailable for some PRs."
 	}
-	return list, nil
+	complete := !incomplete && !statusErrors && len(states) == len(list.Items) && len(list.Items) >= min(total, searchLimit)
+	return list, complete, nil
 }
 
 type overview struct {
@@ -201,7 +222,7 @@ func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Sec
 	}
 
 	var summary overview
-	if err := readJSON(ctx, &summary, "pr", "view", item.URL, "--json", "body,isDraft,reviewDecision,statusCheckRollup"); err != nil {
+	if err := githubRequest(github).readJSON(ctx, &summary, "pr", "view", item.URL, "--json", "body,isDraft,reviewDecision,statusCheckRollup"); err != nil {
 		return nil, fmt.Errorf("load pull request overview: %w", err)
 	}
 	sections := summary.sections()
@@ -272,7 +293,7 @@ func endpoints(rawURL string) (string, string, error) {
 
 func readPages[Item any](ctx context.Context, endpoint string) ([]Item, error) {
 	var pages [][]Item
-	err := readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", endpoint, "-f", "per_page=100")
+	err := githubRequest(github).readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", endpoint, "-f", "per_page=100")
 	if err != nil {
 		return nil, err
 	}
@@ -283,8 +304,10 @@ func readPages[Item any](ctx context.Context, endpoint string) ([]Item, error) {
 	return items, nil
 }
 
-func readJSON(ctx context.Context, destination any, arguments ...string) error {
-	output, err := github(ctx, arguments...)
+type githubRequest func(context.Context, ...string) ([]byte, error)
+
+func (request githubRequest) readJSON(ctx context.Context, destination any, arguments ...string) error {
+	output, err := request(ctx, arguments...)
 	if err != nil {
 		return err
 	}
@@ -295,15 +318,26 @@ func readJSON(ctx context.Context, destination any, arguments ...string) error {
 }
 
 func github(ctx context.Context, arguments ...string) ([]byte, error) {
+	return runGitHub(ctx, "", arguments...)
+}
+
+func runGitHub(ctx context.Context, token string, arguments ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "gh", arguments...)
 	command.Env = append(os.Environ(), "GH_HOST=github.com", "GH_PROMPT_DISABLED=1")
+	if token != "" {
+		command.Env = append(command.Env, "GH_TOKEN="+token)
+	}
 	output, err := command.Output()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	var failed *exec.ExitError
 	if errors.As(err, &failed) {
-		if message := strings.TrimSpace(string(failed.Stderr)); message != "" {
+		message := strings.TrimSpace(string(failed.Stderr))
+		if token != "" {
+			message = strings.ReplaceAll(message, token, "[redacted]")
+		}
+		if message != "" {
 			return output, errors.New(message)
 		}
 	}
