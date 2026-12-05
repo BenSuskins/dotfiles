@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
 )
 
@@ -73,7 +74,11 @@ func (view model) View() tea.View {
 			}
 		}
 	}
-	terminal.SetContent(strings.Join(lines, "\n"))
+	content := strings.Join(lines, "\n")
+	if view.noColor {
+		content = ansi.Strip(content)
+	}
+	terminal.SetContent(content)
 	return terminal
 }
 

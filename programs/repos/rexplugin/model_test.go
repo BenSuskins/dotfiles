@@ -44,6 +44,7 @@ func (a *actions) Open(_ context.Context, item rexplugin.Item) error {
 
 func ready(t *testing.T, width, height int, actions rexplugin.Actions) tea.Model {
 	t.Helper()
+	t.Setenv("NO_COLOR", "")
 	model := rexplugin.New(t.Context(), "Bookmarks", bookmarks{}, actions)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	model, _ = model.Update(model.Init()())
@@ -185,5 +186,16 @@ func TestDetailIndicatorsFitNarrowPanes(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), "✓ Passed\nUnit tests") {
 		t.Fatalf("expected the indicator and check name on separate lines: %q", lines)
+	}
+}
+
+func TestNoColorKeepsStatusIcons(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	model := rexplugin.New(t.Context(), "Bookmarks", bookmarks{}, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	model, _ = model.Update(model.Init()())
+	content := model.View().Content
+	if sgr.MatchString(content) || !strings.Contains(content, "✓ CI passed") {
+		t.Fatalf("expected status icons without ANSI color: %q", content)
 	}
 }

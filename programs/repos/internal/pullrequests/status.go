@@ -48,7 +48,9 @@ func loadStatuses(ctx context.Context, ids []string) map[string]pullStatus {
 				Nodes []pullStatus
 			}
 		}
-		if err := readJSON(ctx, &response, "api", "--hostname", "github.com", "graphql", "-f", "query="+query); err != nil {
+		// GitHub may return data alongside GraphQL errors.
+		output, _ := github(ctx, "api", "--hostname", "github.com", "graphql", "-f", "query="+query)
+		if err := json.Unmarshal(output, &response); err != nil {
 			continue
 		}
 		for _, node := range response.Data.Nodes {
@@ -60,7 +62,7 @@ func loadStatuses(ctx context.Context, ids []string) map[string]pullStatus {
 	return states
 }
 
-func (status pullStatus) badges() []rexplugin.Badge {
+func (status pullStatus) badges(draft bool) []rexplugin.Badge {
 	state := ""
 	if len(status.Commits.Nodes) > 0 {
 		if rollup := status.Commits.Nodes[0].Commit.StatusCheckRollup; rollup != nil {
@@ -68,7 +70,10 @@ func (status pullStatus) badges() []rexplugin.Badge {
 		}
 	}
 
-	ci := rexplugin.Badge{Label: "No CI"}
+	ci := rexplugin.Badge{Label: "CI unknown"}
+	if len(status.Commits.Nodes) > 0 && status.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
+		ci.Label = "No CI"
+	}
 	switch state {
 	case "SUCCESS":
 		ci = rexplugin.Badge{Label: "CI passed", Tone: rexplugin.Positive}
@@ -80,7 +85,14 @@ func (status pullStatus) badges() []rexplugin.Badge {
 
 	review := reviewBadge(status.ReviewDecision)
 	if review.Label == "" {
-		return []rexplugin.Badge{ci}
+		switch {
+		case draft:
+			return []rexplugin.Badge{ci}
+		case status.ID == "":
+			review.Label = "Review unknown"
+		default:
+			review.Label = "No review decision"
+		}
 	}
 	return []rexplugin.Badge{ci, review}
 }

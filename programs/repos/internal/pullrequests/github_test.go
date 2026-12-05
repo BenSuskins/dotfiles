@@ -18,7 +18,8 @@ case "$*" in
     echo '[{"total_count":2,"incomplete_results":true,"items":[{"title":"Fix retry","number":42,"node_id":"fixture-pr","repository_url":"https://api.github.com/repos/team/service","html_url":"https://github.com/team/service/pull/42","draft":true,"updated_at":"2026-12-04T12:00:00Z"}]}]' ;;
   *"api --hostname github.com graphql"*"fixture-pr"*)
     [ "$FIXTURE_GRAPHQL" != fail ] || exit 1
-    echo '{"data":{"nodes":[{"id":"fixture-pr","reviewDecision":"APPROVED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}' ;;
+    echo '{"data":{"nodes":[{"id":"fixture-pr","reviewDecision":"APPROVED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}'
+    if [ "$FIXTURE_GRAPHQL" = partial ]; then echo "some nodes were unavailable" >&2; exit 1; fi ;;
   "pr view https://github.com/team/service/pull/42 --json "*)
     echo '{"body":"Improve retry","isDraft":true,"reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[{"name":"Go tests","status":"COMPLETED","conclusion":"SUCCESS"}]}' ;;
   *"/pulls/42/files"*) echo '[[{"filename":"server.go"}],[{"filename":"worker.go"}]]' ;;
@@ -64,9 +65,15 @@ esac
 		}
 	}
 
+	t.Setenv("FIXTURE_GRAPHQL", "partial")
+	list, err = plugin.List(t.Context())
+	if err != nil || len(list.Items) != 1 || len(list.Items[0].Statuses) != 2 || list.Items[0].Statuses[0].Label != "CI passed" {
+		t.Fatalf("expected statuses from a partial GraphQL response: %+v, %v", list, err)
+	}
+
 	t.Setenv("FIXTURE_GRAPHQL", "fail")
 	list, err = plugin.List(t.Context())
-	if err != nil || len(list.Items) != 1 || len(list.Items[0].Statuses) != 0 ||
+	if err != nil || len(list.Items) != 1 || len(list.Items[0].Statuses) != 1 || list.Items[0].Statuses[0].Label != "CI unknown" ||
 		!strings.Contains(list.Notice, "CI and review status unavailable") {
 		t.Fatalf("expected search results with a status notice after GraphQL failure: %+v, %v", list, err)
 	}

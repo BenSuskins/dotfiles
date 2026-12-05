@@ -2,6 +2,7 @@ package rexplugin
 
 import (
 	"context"
+	"os"
 	"strings"
 	"unicode"
 
@@ -16,6 +17,7 @@ type model struct {
 	actions Actions
 
 	width, height int
+	noColor       bool
 	selected      int
 	offset        int
 	list          List
@@ -50,7 +52,7 @@ type acted struct {
 
 // New creates an alternate-screen dashboard for the supplied plugin ports.
 func New(ctx context.Context, title string, source Source, actions Actions) tea.Model {
-	return model{context: ctx, title: title, source: source, actions: actions, listLoading: true}
+	return model{context: ctx, title: title, source: source, actions: actions, noColor: os.Getenv("NO_COLOR") != "", listLoading: true}
 }
 
 func (view model) Init() tea.Cmd {

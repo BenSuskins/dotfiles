@@ -91,8 +91,9 @@ func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
 		list.Notice = fmt.Sprintf("Showing %d of %d PRs reported by GitHub.", len(list.Items), total)
 	}
 	states := loadStatuses(ctx, ids)
-	for id, state := range states {
-		list.Items[positions[id]].Statuses = state.badges()
+	for id, index := range positions {
+		item := &list.Items[index]
+		item.Statuses = states[id].badges(item.Badge.Label == "Draft")
 	}
 	if len(states) < len(list.Items) {
 		if list.Notice != "" {
@@ -303,7 +304,7 @@ func github(ctx context.Context, arguments ...string) ([]byte, error) {
 	var failed *exec.ExitError
 	if errors.As(err, &failed) {
 		if message := strings.TrimSpace(string(failed.Stderr)); message != "" {
-			return nil, errors.New(message)
+			return output, errors.New(message)
 		}
 	}
 	return output, err
