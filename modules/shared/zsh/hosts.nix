@@ -17,7 +17,7 @@
     user = "monitor";
   };
 
-  development = {
+  gateway = {
     ip = "192.168.0.204";
     user = "development";
   };

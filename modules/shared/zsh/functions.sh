@@ -115,7 +115,7 @@ help() {
   _row "sshdocker"            "connect to docker host"
   _row "sshgame"              "connect to game server"
   _row "sshmonitor"           "connect to monitor host"
-  _row "sshdevelopment"       "connect to dev machine"
+  _row "sshgateway"       "connect to dev machine"
 
   _section "Git — Status & Info"
   _row "git st / ss"          "status / status -s"
