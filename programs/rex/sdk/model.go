@@ -49,6 +49,10 @@ type listed struct {
 	scope  string
 	scoped bool
 }
+
+// RefreshMsg requests a list refresh without changing the selected view.
+type RefreshMsg struct{}
+
 type prepared ListRefresh
 
 type detailed struct {
@@ -94,6 +98,12 @@ func (view model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		view.renderedDetails = nil
 		if view.detail && !view.detailLoading && view.detailError == nil {
 			view = view.withRenderedDetails()
+		}
+	case RefreshMsg:
+		if !view.listLoading {
+			view.listLoading = true
+			view.listError = nil
+			return view, view.Init()
 		}
 	case prepared:
 		view = view.withScope(message.Scope)
@@ -142,11 +152,32 @@ func (view model) withScope(scope string) model {
 	return view
 }
 
+// SelectedItem returns the item or detail page currently in focus.
+func SelectedItem(dashboard tea.Model) (Item, bool) {
+	view, ok := dashboard.(model)
+	if !ok {
+		return Item{}, false
+	}
+	if view.detail {
+		return view.detailItem, true
+	}
+	if len(view.list.Items) == 0 {
+		return Item{}, false
+	}
+	return view.list.Items[view.selected], true
+}
+
 func (view model) withList(list List) model {
 	selected := min(view.selected, max(0, len(list.Items)-1))
 	if len(view.list.Items) > 0 {
-		if url := view.list.Items[view.selected].URL; url != "" {
-			if index := slices.IndexFunc(list.Items, func(item Item) bool { return item.URL == url }); index >= 0 {
+		previous := view.list.Items[view.selected]
+		if previous.ID != "" || previous.URL != "" {
+			if index := slices.IndexFunc(list.Items, func(item Item) bool {
+				if previous.ID != "" {
+					return item.ID == previous.ID
+				}
+				return item.URL == previous.URL
+			}); index >= 0 {
 				selected = index
 			}
 		}
@@ -334,7 +365,7 @@ func appendDetailEntry(lines []detailLine, entry DetailEntry, width int, indent 
 		if prefix != "" {
 			markdownWidth = max(1, width-displaywidth.String(ansi.Strip(prefix)))
 		}
-		formatted, err := renderMarkdown(entry.Text, markdownWidth)
+		formatted, err := RenderMarkdown(entry.Text, markdownWidth)
 		if err == nil {
 			for index, line := range formatted {
 				linePrefix := indent

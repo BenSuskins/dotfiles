@@ -4,6 +4,7 @@
   pkgs,
   hostRole,
   agents,
+  factoryPackage,
 }:
 
 {
@@ -21,14 +22,23 @@
       title = "Toggle my open pull requests",
       shortcut = "cmd+shift+g",
       category = "repos",
-      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs" },
+      command = { "${pkgs.callPackage ./rex-package.nix { }}/bin/rex-prs" },
     }
     plugins.register {
       name = "repos_prs_review_requested",
       title = "Toggle pull requests to review",
       shortcut = "cmd+shift+r",
       category = "repos",
-      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs", "--view=review-requested" },
+      command = { "${pkgs.callPackage ./rex-package.nix { }}/bin/rex-prs", "--view=review-requested" },
+    }
+  ''
+  + lib.optionalString (hostRole == "personal") ''
+    plugins.register {
+      name = "software_factory",
+      title = "Toggle Software Factory",
+      shortcut = "cmd+shift+f",
+      category = "repos",
+      command = { "${factoryPackage}/bin/rex-factory" },
     }
   '';
 
