@@ -8,8 +8,7 @@ import (
 	"charm.land/glamour/v2/styles"
 )
 
-// RenderMarkdown renders an artifact for display in a terminal view.
-func RenderMarkdown(content string, width int) ([]string, error) {
+func renderMarkdown(content string, width int) ([]string, error) {
 	style := styles.DarkStyleConfig
 	zeroMargin := uint(0)
 	style.Document.Margin = &zeroMargin

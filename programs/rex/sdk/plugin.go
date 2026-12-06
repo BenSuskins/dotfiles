@@ -43,7 +43,6 @@ type List struct {
 
 // Item is a selectable dashboard row.
 type Item struct {
-	ID       string // Optional stable identity for an item without a fixed URL.
 	Title    string
 	Subtitle string
 	URL      string

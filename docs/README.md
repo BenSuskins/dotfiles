@@ -63,17 +63,6 @@ Verify: re-open the terminal. `darwin-rebuild --version` should return a version
 | `nix flake update` | Update flake inputs |
 | `nixfmt-rfc-style <file.nix>` | Format a Nix file |
 
-### Rex Software Factory
-
-On the personal profile, press **⌘⇧F** in Rex to open Software Factory.
-Press **n** to pick a local GitHub checkout and describe a change. Use **i**
-to open the agent interview and **a** to review an approval. Use **o** to
-open the completed draft pull request.
-
-To start from a terminal, run `rex-factory start /path/to/repo "Describe the change"`.
-Runs started in Rex and from the terminal appear in the same dashboard.
-Closing Rex leaves the coordinator running.
-
 ## Troubleshooting
 
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for common issues and fixes.
