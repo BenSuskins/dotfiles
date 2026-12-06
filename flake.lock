@@ -207,6 +207,22 @@
         "type": "github"
       }
     },
+    "ibelick-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796373664,
+        "narHash": "sha256-nEwzXqfZHI5P0/85bzgtXp6S4NlBoGKDRhA4UW3wB1o=",
+        "owner": "ibelick",
+        "repo": "skills",
+        "rev": "aa3806d9817883d1c9d7a0a31d14d22d2da06571",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ibelick",
+        "repo": "skills",
+        "type": "github"
+      }
+    },
     "mattpocock-skills": {
       "flake": false,
       "locked": {
@@ -328,16 +344,16 @@
     "rea": {
       "flake": false,
       "locked": {
-        "lastModified": 1792309245,
-        "narHash": "sha256-GKgXQZdzsmr2bEffi+UaffY5TseJ7dSQvWwF1kuz2og=",
+        "lastModified": 1796011625,
+        "narHash": "sha256-+DA+CxBJEP01art536xBq9KLHjry7EulyO2Y1nPtB1k=",
         "owner": "morluto",
         "repo": "rea",
-        "rev": "27dc42d10249f0410904a75c0997842eb03b931c",
+        "rev": "fc6867c5145d81031fe7637a56b75e4b720f20c9",
         "type": "github"
       },
       "original": {
         "owner": "morluto",
-        "ref": "rea-agents-6.7.0",
+        "ref": "rea-agents-7.0.0",
         "repo": "rea",
         "type": "github"
       }
@@ -355,6 +371,7 @@
         "homebrew-can1357": "homebrew-can1357",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",
+        "ibelick-skills": "ibelick-skills",
         "mattpocock-skills": "mattpocock-skills",
         "nix-homebrew": "nix-homebrew",
         "nix-plist-manager": "nix-plist-manager",
