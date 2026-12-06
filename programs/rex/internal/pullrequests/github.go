@@ -18,6 +18,26 @@ import (
 
 type GitHub struct {
 	cachePath string
+	view      View
+}
+
+// View selects which open pull requests the source returns.
+type View uint8
+
+const (
+	ViewMyPullRequests View = iota
+	ViewReviewRequests
+)
+
+func (view View) search(login string) (string, error) {
+	switch view {
+	case ViewMyPullRequests:
+		return "is:pr is:open author:" + login, nil
+	case ViewReviewRequests:
+		return "is:pr is:open user-review-requested:@me", nil
+	default:
+		return "", fmt.Errorf("unsupported pull request view %d", view)
+	}
 }
 
 const searchLimit = 1000
@@ -37,14 +57,14 @@ type searchPage struct {
 	}
 }
 
-func (GitHub) List(ctx context.Context) (sdk.List, error) {
+func (source GitHub) List(ctx context.Context) (sdk.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	list, _, err := listPullRequests(ctx, github)
+	list, _, err := listPullRequests(ctx, github, source.view)
 	return list, err
 }
 
-func listPullRequests(ctx context.Context, request githubRequest) (sdk.List, bool, error) {
+func listPullRequests(ctx context.Context, request githubRequest, view View) (sdk.List, bool, error) {
 	login, err := request(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
 	if err != nil {
 		return sdk.List{}, false, fmt.Errorf("find signed-in GitHub account: %w", err)
@@ -53,7 +73,10 @@ func listPullRequests(ctx context.Context, request githubRequest) (sdk.List, boo
 	if account == "" {
 		return sdk.List{}, false, errors.New("GitHub returned no signed-in account")
 	}
-	search := "is:pr is:open author:" + account
+	search, err := view.search(account)
+	if err != nil {
+		return sdk.List{}, false, err
+	}
 	var pages []searchPage
 	err = request.readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
 		"-f", "q="+search, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=100")
