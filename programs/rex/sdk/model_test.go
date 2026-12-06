@@ -104,7 +104,7 @@ func TestActionsAndDetailsUseSelectedItem(t *testing.T) {
 	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	model, loadDetails := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model, _ = model.Update(loadDetails())
-	if content := model.View().Content; !strings.Contains(content, "Includes Roadmap") || !strings.Contains(content, "Draft") || !strings.Contains(content, "\x1b[38;5;120m✓ Passed\x1b[0m") {
+	if content := model.View().Content; !strings.Contains(content, "Includes Roadmap") || !strings.Contains(content, "Draft") || !strings.Contains(content, "\x1b[38;2;100;255;53m✓ Passed\x1b[0m") {
 		t.Fatalf("expected selected bookmark details")
 	}
 	model, copyLink := model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
