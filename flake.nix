@@ -71,6 +71,10 @@
       url = "github:nextlevelbuilder/ui-ux-pro-max-skill";
       flake = false;
     };
+    ibelick-skills = {
+      url = "github:ibelick/skills";
+      flake = false;
+    };
     rea = {
       url = "github:morluto/rea/rea-agents-6.7.0";
       flake = false;
@@ -99,6 +103,7 @@
       pstack,
       apple-design,
       ui-ux-pro-max,
+      ibelick-skills,
       rea,
     }:
     let
@@ -133,6 +138,7 @@
                 caldoai-skills
                 ecc-skills
                 pstack
+                ibelick-skills
                 rea
                 ;
               inherit apple-design ui-ux-pro-max;
