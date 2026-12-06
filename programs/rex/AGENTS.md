@@ -15,7 +15,7 @@ Each plugin owns its data source and runs as a standalone executable.
 3. Add a command under `cmd/<name>/` and call `sdk.Run` with the source and
    actions. Follow [the PR command](cmd/rex-prs/main.go) and
    [its source](internal/pullrequests/github.go).
-4. Add a Nix package for the command. Use [the PR package](../../modules/shared/rex-package.nix)
+4. Add a Nix package for the command. Use [the PR package](../../modules/shared/rex-prs.nix)
    as a reference. Register the executable in [the Rex config](../../modules/shared/files.nix)
    with a unique action name and shortcut.
 5. Run `go test ./...` from `programs/rex`. Run the command in a terminal and
