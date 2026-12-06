@@ -7,6 +7,7 @@
   pstack,
   apple-design,
   ui-ux-pro-max,
+  ibelick-skills,
   rea,
 }:
 
@@ -53,6 +54,12 @@ let
   pstackSkills = {
     statechart = "${pstack}/pstack/skills/statechart";
   };
+
+  ibelickSkills = lib.mapAttrs (name: _: "${ibelick-skills}/skills/${name}") (
+    lib.filterAttrs (
+      name: type: type == "directory" && builtins.pathExists "${ibelick-skills}/skills/${name}/SKILL.md"
+    ) (builtins.readDir "${ibelick-skills}/skills")
+  );
 in
 {
   context = {
@@ -72,6 +79,7 @@ in
     // architectureSkills
     // workboardSkills
     // designSkills
+    // ibelickSkills
     // pstackSkills;
 
   reaSkills.reverse-engineer-anything = "${rea}/.agents/skills/reverse-engineer-anything";
