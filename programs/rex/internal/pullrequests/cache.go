@@ -19,10 +19,19 @@ type snapshot struct {
 }
 
 // NewGitHub uses a private, best-effort snapshot in the user cache directory.
-func NewGitHub() GitHub {
-	var source GitHub
+func NewGitHub(view View) GitHub {
+	source := GitHub{view: view}
 	if directory, err := os.UserCacheDir(); err == nil {
-		source.cachePath = filepath.Join(directory, "repos", "pull-requests-v1.json")
+		var name string
+		switch view {
+		case ViewMyPullRequests:
+			name = "pull-requests-v1.json"
+		case ViewReviewRequests:
+			name = "pull-requests-review-requests-v1.json"
+		default:
+			return source
+		}
+		source.cachePath = filepath.Join(directory, "repos", name)
 	}
 	return source
 }
@@ -58,7 +67,7 @@ func (source GitHub) refresh(ctx context.Context, localToken string) (sdk.List, 
 			return runGitHub(ctx, token, arguments...)
 		}
 	}
-	list, complete, err := listPullRequests(ctx, request)
+	list, complete, err := listPullRequests(ctx, request, source.view)
 	if err != nil {
 		return list, scope, err
 	}

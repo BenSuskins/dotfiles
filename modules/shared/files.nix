@@ -23,6 +23,13 @@
       category = "repos",
       command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs" },
     }
+    plugins.register {
+      name = "repos_prs_review_requested",
+      title = "Toggle pull requests to review",
+      shortcut = "cmd+shift+r",
+      category = "repos",
+      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs", "--view=review-requested" },
+    }
   '';
 
   "Library/Application Support/com.mitchellh.ghostty" = {

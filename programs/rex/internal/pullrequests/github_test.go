@@ -94,3 +94,35 @@ esac
 		t.Fatalf("expected search results with a status notice after GraphQL failure: %+v, %v", list, err)
 	}
 }
+
+func TestGitHubReviewViewListsPullRequestsRequestedFromSignedInUser(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+  "api --hostname github.com user --jq .login") echo octocat ;;
+  *"search/issues"*"user-review-requested:@me"*)
+    echo '[{"total_count":1,"items":[{"title":"Review retry changes","number":84,"node_id":"review-pr","repository_url":"https://api.github.com/repos/team/service","html_url":"https://github.com/team/service/pull/84"}]}]' ;;
+  *"search/issues"*"author:octocat"*)
+    echo '[{"total_count":1,"items":[{"title":"My own change","number":42,"node_id":"own-pr","repository_url":"https://api.github.com/repos/team/service","html_url":"https://github.com/team/service/pull/42"}]}]' ;;
+  *"api --hostname github.com graphql"*"review-pr"*)
+    echo '{"data":{"nodes":[{"id":"review-pr","reviewDecision":"REVIEW_REQUIRED"}]}}' ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	plugin := pullrequests.NewGitHub(pullrequests.ViewReviewRequests)
+	list, err := plugin.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Title != "Review retry changes" {
+		t.Fatalf("review view returned the wrong pull requests: %+v", list.Items)
+	}
+	if len(list.Items[0].Statuses) < 2 || list.Items[0].Statuses[1].Label != "Review required" {
+		t.Fatalf("review status was not included: %+v", list.Items[0].Statuses)
+	}
+}
