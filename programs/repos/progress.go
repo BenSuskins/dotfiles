@@ -52,15 +52,16 @@ func runWorkers(ctx context.Context, targets []repository, jobs int, work operat
 }
 
 type progress struct {
-	targets  []repository
-	events   <-chan event
-	results  map[int]result
-	active   map[int]time.Time
-	widths   int
-	terminal bool
-	color    bool
-	frame    int
-	done     bool
+	targets       []repository
+	events        <-chan event
+	results       map[int]result
+	active        map[int]time.Time
+	widths        int
+	terminalWidth int
+	terminal      bool
+	color         bool
+	frame         int
+	done          bool
 }
 
 type finished struct{}
@@ -84,7 +85,8 @@ func run(ctx context.Context, output io.Writer, targets []repository, jobs int, 
 		for _, target := range targets {
 			model.widths = max(model.widths, displaywidth.String(safeText(target.name)))
 		}
-		model.widths = min(model.widths, max(12, width/3))
+		model.terminalWidth = width
+		model.widths = min(model.widths, max(12, width/2))
 	}
 	workerContext, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -133,6 +135,10 @@ func spinnerTick() tea.Cmd {
 
 func (model *progress) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
+	case tea.WindowSizeMsg:
+		model.terminalWidth = message.Width
+		model.widths = min(model.repositoryNameWidth(), max(12, message.Width/2))
+		return model, nil
 	case finished:
 		model.done = true
 		return model, tea.Quit
@@ -163,11 +169,24 @@ func (model *progress) View() tea.View {
 	}
 	slices.Sort(active)
 	for _, index := range active {
-		lines = append(lines, fmt.Sprintf("%s %s · %s", model.styleCode(frames[model.frame%len(frames)], "36"),
-			model.styleRepository(safeText(model.targets[index].name)), time.Since(model.active[index]).Truncate(time.Second)))
+		name := padName(safeText(model.targets[index].name), model.widths)
+		lines = append(lines, fmt.Sprintf("%s %s  · %s", model.styleCode(frames[model.frame%len(frames)], "36"),
+			model.styleRepository(name), time.Since(model.active[index]).Truncate(time.Second)))
 	}
-	lines = append(lines, fmt.Sprintf("%d of %d complete", len(model.results), len(model.targets)))
+	completed := fmt.Sprintf("%d of %d complete", len(model.results), len(model.targets))
+	if model.terminalWidth > 0 {
+		completed += strings.Repeat(" ", max(0, model.terminalWidth-displaywidth.String(completed)))
+	}
+	lines = append(lines, completed)
 	return tea.NewView(strings.Join(lines, "\n"))
+}
+
+func (model *progress) repositoryNameWidth() int {
+	width := 0
+	for _, target := range model.targets {
+		width = max(width, displaywidth.String(safeText(target.name)))
+	}
+	return width
 }
 
 func (model *progress) row(index int, result result) string {
