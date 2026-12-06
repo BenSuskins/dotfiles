@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
 )
 
@@ -27,6 +28,18 @@ func (bookmarks) List(context.Context) (sdk.List, error) {
 
 func (bookmarks) Details(_ context.Context, item sdk.Item) ([]sdk.Section, error) {
 	return []sdk.Section{{Title: "Summary", Text: "Includes " + item.Title, Entries: []sdk.DetailEntry{{Text: "Unit tests", Badge: sdk.Badge{Label: "Passed", Tone: sdk.Positive}}}}}, nil
+}
+
+type markdownBookmarks struct{ bookmarks }
+
+func (markdownBookmarks) Details(context.Context, sdk.Item) ([]sdk.Section, error) {
+	return []sdk.Section{
+		{Title: "Overview", Text: "## Release notes\n\nAn **important** update with a [guide](https://example.com).\x1b[2J", Format: sdk.Markdown},
+		{Title: "Discussion", Entries: []sdk.DetailEntry{
+			{Text: "reviewer · 2026-12-06 12:00", Badge: sdk.Badge{Label: "Approved", Tone: sdk.Positive}},
+			{Text: "- First item\n- Second item\n\n```go\nfmt.Println(\"hello\")\n```", Format: sdk.Markdown},
+		}},
+	}, nil
 }
 
 type actions struct {
@@ -187,6 +200,69 @@ func TestDetailIndicatorsFitNarrowPanes(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), "✓ Passed\nUnit tests") {
 		t.Fatalf("expected the indicator and check name on separate lines: %q", lines)
+	}
+}
+
+func TestMarkdownDetailsRenderAndWrapWithinViewport(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	model := sdk.New(t.Context(), "Bookmarks", markdownBookmarks{}, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 52, Height: 20})
+	model, _ = model.Update(model.Init()())
+	model, open := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	model, _ = model.Update(open())
+	content := model.View().Content
+	plain := ansi.Strip(content)
+	for _, want := range []string{"Release notes", "important", "guide", "First item"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("rendered markdown is missing %q: %q", want, plain)
+		}
+	}
+	for _, syntax := range []string{"## Release", "**important**", "[guide](", "```go"} {
+		if strings.Contains(plain, syntax) {
+			t.Errorf("markdown syntax %q was not rendered: %q", syntax, plain)
+		}
+	}
+	if !sgr.MatchString(content) {
+		t.Fatal("expected styled Markdown output")
+	}
+	for _, line := range strings.Split(plain, "\n") {
+		if ansi.StringWidthWc(line) > 52 {
+			t.Errorf("rendered line exceeds the pane: %q", line)
+		}
+	}
+	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+	if content := ansi.Strip(model.View().Content); !strings.Contains(content, "fmt.Println") {
+		t.Fatalf("scrolling did not reveal the end of the Markdown content: %q", content)
+	}
+}
+
+func TestMarkdownDetailsRespectNoColorAndStripSourceControls(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	model := sdk.New(t.Context(), "Bookmarks", markdownBookmarks{}, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 52, Height: 20})
+	model, _ = model.Update(model.Init()())
+	model, open := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	model, _ = model.Update(open())
+	content := model.View().Content
+	if sgr.MatchString(content) {
+		t.Fatalf("expected color-free Markdown: %q", content)
+	}
+	if strings.Contains(content, "\x1b") {
+		t.Fatalf("expected terminal control sequences to be stripped: %q", content)
+	}
+}
+
+func TestMarkdownDetailsFitNarrowPanes(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	model := sdk.New(t.Context(), "Bookmarks", markdownBookmarks{}, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 14, Height: 20})
+	model, _ = model.Update(model.Init()())
+	model, open := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	model, _ = model.Update(open())
+	for _, line := range strings.Split(model.View().Content, "\n") {
+		if width := ansi.StringWidthWc(line); width > 14 {
+			t.Errorf("Markdown line exceeds the narrow pane (%d columns): %q", width, line)
+		}
 	}
 }
 

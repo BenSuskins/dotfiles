@@ -144,7 +144,7 @@ func (details overview) sections() []sdk.Section {
 		description = "No description."
 	}
 	overview := sdk.Section{Title: "Overview", Entries: []sdk.DetailEntry{
-		{Badge: state}, {Badge: review}, {}, {Text: description},
+		{Badge: state}, {Badge: review}, {}, {Text: description, Format: sdk.Markdown},
 	}}
 	checks := sdk.Section{Title: "CI checks"}
 	for _, check := range details.StatusCheckRollup {
@@ -188,7 +188,7 @@ func (entry discussionEntry) time() time.Time {
 	return entry.Created
 }
 
-func (entry discussionEntry) detail() sdk.DetailEntry {
+func (entry discussionEntry) details() []sdk.DetailEntry {
 	name := entry.User.Login
 	if name == "" {
 		name = "Unknown account"
@@ -199,10 +199,11 @@ func (entry discussionEntry) detail() sdk.DetailEntry {
 	if entry.Path != "" {
 		name += " · " + entry.Path
 	}
+	details := []sdk.DetailEntry{{Text: name, Badge: reviewBadge(entry.State)}}
 	if strings.TrimSpace(entry.Body) != "" {
-		name += "\n" + entry.Body
+		details = append(details, sdk.DetailEntry{Text: entry.Body, Format: sdk.Markdown})
 	}
-	return sdk.DetailEntry{Text: name, Badge: reviewBadge(entry.State)}
+	return details
 }
 
 func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error) {
@@ -257,7 +258,7 @@ func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error)
 			if len(messages) > 0 {
 				messages = append(messages, sdk.DetailEntry{})
 			}
-			messages = append(messages, entry.detail())
+			messages = append(messages, entry.details()...)
 		}
 	}
 	if len(messages) == 0 {
