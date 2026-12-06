@@ -1,4 +1,4 @@
-package rexplugin
+package sdk
 
 import "strings"
 

@@ -1,5 +1,5 @@
-// Package rexplugin provides the shared Bubble Tea dashboard for Rex plugins.
-package rexplugin
+// Package sdk provides the shared Bubble Tea dashboard for Rex plugins.
+package sdk
 
 import (
 	"context"

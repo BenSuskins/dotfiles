@@ -1,4 +1,4 @@
-package rexplugin_test
+package sdk_test
 
 import (
 	"context"
@@ -9,44 +9,44 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
+	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 	"github.com/clipperhouse/displaywidth"
 )
 
 type bookmarks struct{}
 
-func (bookmarks) List(context.Context) (rexplugin.List, error) {
-	return rexplugin.List{
+func (bookmarks) List(context.Context) (sdk.List, error) {
+	return sdk.List{
 		Summary: "2 bookmarks",
-		Items: []rexplugin.Item{
-			{Title: "Release notes", Subtitle: "team/service · updated today", Badge: rexplugin.Badge{Label: "Published", Tone: rexplugin.Positive}, Statuses: []rexplugin.Badge{{Label: "CI passed", Tone: rexplugin.Positive}}},
-			{Title: "Roadmap", Subtitle: "team/planning", Badge: rexplugin.Badge{Label: "Draft", Tone: rexplugin.Warning}},
+		Items: []sdk.Item{
+			{Title: "Release notes", Subtitle: "team/service · updated today", Badge: sdk.Badge{Label: "Published", Tone: sdk.Positive}, Statuses: []sdk.Badge{{Label: "CI passed", Tone: sdk.Positive}}},
+			{Title: "Roadmap", Subtitle: "team/planning", Badge: sdk.Badge{Label: "Draft", Tone: sdk.Warning}},
 		},
 	}, nil
 }
 
-func (bookmarks) Details(_ context.Context, item rexplugin.Item) ([]rexplugin.Section, error) {
-	return []rexplugin.Section{{Title: "Summary", Text: "Includes " + item.Title, Entries: []rexplugin.DetailEntry{{Text: "Unit tests", Badge: rexplugin.Badge{Label: "Passed", Tone: rexplugin.Positive}}}}}, nil
+func (bookmarks) Details(_ context.Context, item sdk.Item) ([]sdk.Section, error) {
+	return []sdk.Section{{Title: "Summary", Text: "Includes " + item.Title, Entries: []sdk.DetailEntry{{Text: "Unit tests", Badge: sdk.Badge{Label: "Passed", Tone: sdk.Positive}}}}}, nil
 }
 
 type actions struct {
-	copied, opened rexplugin.Item
+	copied, opened sdk.Item
 }
 
-func (a *actions) Copy(_ context.Context, item rexplugin.Item) error {
+func (a *actions) Copy(_ context.Context, item sdk.Item) error {
 	a.copied = item
 	return nil
 }
 
-func (a *actions) Open(_ context.Context, item rexplugin.Item) error {
+func (a *actions) Open(_ context.Context, item sdk.Item) error {
 	a.opened = item
 	return errors.New("browser unavailable")
 }
 
-func ready(t *testing.T, width, height int, actions rexplugin.Actions) tea.Model {
+func ready(t *testing.T, width, height int, actions sdk.Actions) tea.Model {
 	t.Helper()
 	t.Setenv("NO_COLOR", "")
-	model := rexplugin.New(t.Context(), "Bookmarks", bookmarks{}, actions)
+	model := sdk.New(t.Context(), "Bookmarks", bookmarks{}, actions)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: width, Height: height})
 	model, _ = model.Update(model.Init()())
 	return model
@@ -140,16 +140,16 @@ type recoveringSource struct {
 	loads int
 }
 
-func (source *recoveringSource) List(ctx context.Context) (rexplugin.List, error) {
+func (source *recoveringSource) List(ctx context.Context) (sdk.List, error) {
 	source.loads++
 	if source.loads == 1 {
-		return rexplugin.List{}, errors.New("fixture offline")
+		return sdk.List{}, errors.New("fixture offline")
 	}
 	return source.bookmarks.List(ctx)
 }
 
 func TestRefreshRecoversFromSourceError(t *testing.T) {
-	model := rexplugin.New(t.Context(), "Bookmarks", &recoveringSource{}, nil)
+	model := sdk.New(t.Context(), "Bookmarks", &recoveringSource{}, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	model, _ = model.Update(model.Init()())
 	if !strings.Contains(model.View().Content, "fixture offline") {
@@ -192,7 +192,7 @@ func TestDetailIndicatorsFitNarrowPanes(t *testing.T) {
 
 func TestNoColorKeepsStatusIcons(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	model := rexplugin.New(t.Context(), "Bookmarks", bookmarks{}, nil)
+	model := sdk.New(t.Context(), "Bookmarks", bookmarks{}, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	model, _ = model.Update(model.Init()())
 	content := model.View().Content
@@ -203,23 +203,23 @@ func TestNoColorKeepsStatusIcons(t *testing.T) {
 
 type refreshSource struct {
 	bookmarks
-	list rexplugin.List
+	list sdk.List
 	err  error
 }
 
-func (source *refreshSource) List(context.Context) (rexplugin.List, error) {
+func (source *refreshSource) List(context.Context) (sdk.List, error) {
 	return source.list, source.err
 }
 
 func TestRefreshKeepsSelectedRowsAndOpenDetailsUsable(t *testing.T) {
-	first := rexplugin.Item{Title: "First PR", URL: "first"}
-	second := rexplugin.Item{Title: "Second PR", URL: "second"}
-	source := &refreshSource{list: rexplugin.List{Items: []rexplugin.Item{first, second}}}
-	model := rexplugin.New(t.Context(), "Pull requests", source, nil)
+	first := sdk.Item{Title: "First PR", URL: "first"}
+	second := sdk.Item{Title: "Second PR", URL: "second"}
+	source := &refreshSource{list: sdk.List{Items: []sdk.Item{first, second}}}
+	model := sdk.New(t.Context(), "Pull requests", source, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	model, _ = model.Update(model.Init()())
 	model, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	source.list.Items = []rexplugin.Item{second, first}
+	source.list.Items = []sdk.Item{second, first}
 	model, refresh := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if !strings.Contains(model.View().Content, "Second PR") {
 		t.Fatal("refresh hid the current rows")
@@ -258,25 +258,25 @@ func TestRefreshKeepsSelectedRowsAndOpenDetailsUsable(t *testing.T) {
 
 type cachedSource struct {
 	bookmarks
-	refresh rexplugin.ListRefresh
+	refresh sdk.ListRefresh
 }
 
-func (source *cachedSource) PrepareList(context.Context) rexplugin.ListRefresh {
+func (source *cachedSource) PrepareList(context.Context) sdk.ListRefresh {
 	return source.refresh
 }
 
 func TestCachedListShowsBeforeLiveResultAndClearsOnAccountChange(t *testing.T) {
-	source := &cachedSource{refresh: rexplugin.ListRefresh{
+	source := &cachedSource{refresh: sdk.ListRefresh{
 		Scope: "first-account",
-		Saved: &rexplugin.List{
-			Items:     []rexplugin.Item{{Title: "Saved PR", URL: "saved"}},
+		Saved: &sdk.List{
+			Items:     []sdk.Item{{Title: "Saved PR", URL: "saved"}},
 			UpdatedAt: time.Now(),
 		},
-		Load: func(context.Context) (rexplugin.List, string, error) {
-			return rexplugin.List{}, "first-account", context.DeadlineExceeded
+		Load: func(context.Context) (sdk.List, string, error) {
+			return sdk.List{}, "first-account", context.DeadlineExceeded
 		},
 	}}
-	model := rexplugin.New(t.Context(), "Pull requests", source, nil)
+	model := sdk.New(t.Context(), "Pull requests", source, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	model, load := model.Update(model.Init()())
 	if content := model.View().Content; !strings.Contains(content, "Saved PR") || !strings.Contains(content, "Refreshing") {
@@ -289,8 +289,8 @@ func TestCachedListShowsBeforeLiveResultAndClearsOnAccountChange(t *testing.T) {
 	}
 
 	source.refresh.Scope, source.refresh.Saved = "second-account", nil
-	source.refresh.Load = func(context.Context) (rexplugin.List, string, error) {
-		return rexplugin.List{Items: []rexplugin.Item{{Title: "Current PR", URL: "current"}}}, "second-account", nil
+	source.refresh.Load = func(context.Context) (sdk.List, string, error) {
+		return sdk.List{Items: []sdk.Item{{Title: "Current PR", URL: "current"}}}, "second-account", nil
 	}
 	model, prepare := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	model, load = model.Update(prepare())

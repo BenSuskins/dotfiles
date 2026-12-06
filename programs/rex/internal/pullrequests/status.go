@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
+	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
 type pullStatus struct {
@@ -64,7 +64,7 @@ func loadStatuses(ctx context.Context, request githubRequest, ids []string) (map
 	return states, partial
 }
 
-func (status pullStatus) badges(draft bool) []rexplugin.Badge {
+func (status pullStatus) badges(draft bool) []sdk.Badge {
 	state := ""
 	if len(status.Commits.Nodes) > 0 {
 		if rollup := status.Commits.Nodes[0].Commit.StatusCheckRollup; rollup != nil {
@@ -72,75 +72,75 @@ func (status pullStatus) badges(draft bool) []rexplugin.Badge {
 		}
 	}
 
-	ci := rexplugin.Badge{Label: "CI unknown"}
+	ci := sdk.Badge{Label: "CI unknown"}
 	if len(status.Commits.Nodes) > 0 && status.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
 		ci.Label = "No CI"
 	}
 	switch state {
 	case "SUCCESS":
-		ci = rexplugin.Badge{Label: "CI passed", Tone: rexplugin.Positive}
+		ci = sdk.Badge{Label: "CI passed", Tone: sdk.Positive}
 	case "FAILURE", "ERROR":
-		ci = rexplugin.Badge{Label: "CI failed", Tone: rexplugin.Negative}
+		ci = sdk.Badge{Label: "CI failed", Tone: sdk.Negative}
 	case "EXPECTED", "PENDING":
-		ci = rexplugin.Badge{Label: "CI pending", Tone: rexplugin.Warning}
+		ci = sdk.Badge{Label: "CI pending", Tone: sdk.Warning}
 	}
 
 	review := reviewBadge(status.ReviewDecision)
 	if review.Label == "" {
 		switch {
 		case draft:
-			return []rexplugin.Badge{ci}
+			return []sdk.Badge{ci}
 		case status.ID == "":
 			review.Label = "Review unknown"
 		default:
 			review.Label = "No review decision"
 		}
 	}
-	return []rexplugin.Badge{ci, review}
+	return []sdk.Badge{ci, review}
 }
 
-func reviewBadge(state string) rexplugin.Badge {
+func reviewBadge(state string) sdk.Badge {
 	switch state {
 	case "APPROVED":
-		return rexplugin.Badge{Label: "Approved", Tone: rexplugin.Positive}
+		return sdk.Badge{Label: "Approved", Tone: sdk.Positive}
 	case "CHANGES_REQUESTED":
-		return rexplugin.Badge{Label: "Changes requested", Tone: rexplugin.Negative}
+		return sdk.Badge{Label: "Changes requested", Tone: sdk.Negative}
 	case "REVIEW_REQUIRED":
-		return rexplugin.Badge{Label: "Review required", Tone: rexplugin.Informational}
+		return sdk.Badge{Label: "Review required", Tone: sdk.Informational}
 	case "COMMENTED":
-		return rexplugin.Badge{Label: "Commented", Tone: rexplugin.Informational}
+		return sdk.Badge{Label: "Commented", Tone: sdk.Informational}
 	case "DISMISSED":
-		return rexplugin.Badge{Label: "Dismissed", Tone: rexplugin.Neutral}
+		return sdk.Badge{Label: "Dismissed", Tone: sdk.Neutral}
 	case "":
-		return rexplugin.Badge{}
+		return sdk.Badge{}
 	default:
-		return rexplugin.Badge{Label: strings.ReplaceAll(state, "_", " ")}
+		return sdk.Badge{Label: strings.ReplaceAll(state, "_", " ")}
 	}
 }
 
-func checkBadge(state string) rexplugin.Badge {
+func checkBadge(state string) sdk.Badge {
 	switch state {
 	case "SUCCESS":
-		return rexplugin.Badge{Label: "Passed", Tone: rexplugin.Positive}
+		return sdk.Badge{Label: "Passed", Tone: sdk.Positive}
 	case "FAILURE", "ERROR", "STARTUP_FAILURE":
-		return rexplugin.Badge{Label: "Failed", Tone: rexplugin.Negative}
+		return sdk.Badge{Label: "Failed", Tone: sdk.Negative}
 	case "TIMED_OUT":
-		return rexplugin.Badge{Label: "Timed out", Tone: rexplugin.Negative}
+		return sdk.Badge{Label: "Timed out", Tone: sdk.Negative}
 	case "ACTION_REQUIRED", "STALE":
-		return rexplugin.Badge{Label: "Needs attention", Tone: rexplugin.Warning}
+		return sdk.Badge{Label: "Needs attention", Tone: sdk.Warning}
 	case "PENDING", "EXPECTED", "QUEUED", "WAITING", "REQUESTED":
-		return rexplugin.Badge{Label: "Pending", Tone: rexplugin.Warning}
+		return sdk.Badge{Label: "Pending", Tone: sdk.Warning}
 	case "IN_PROGRESS":
-		return rexplugin.Badge{Label: "Running", Tone: rexplugin.Informational}
+		return sdk.Badge{Label: "Running", Tone: sdk.Informational}
 	case "SKIPPED":
-		return rexplugin.Badge{Label: "Skipped", Tone: rexplugin.Neutral}
+		return sdk.Badge{Label: "Skipped", Tone: sdk.Neutral}
 	case "CANCELLED":
-		return rexplugin.Badge{Label: "Cancelled", Tone: rexplugin.Neutral}
+		return sdk.Badge{Label: "Cancelled", Tone: sdk.Neutral}
 	case "NEUTRAL":
-		return rexplugin.Badge{Label: "Neutral", Tone: rexplugin.Neutral}
+		return sdk.Badge{Label: "Neutral", Tone: sdk.Neutral}
 	case "":
-		return rexplugin.Badge{Label: "Unknown"}
+		return sdk.Badge{Label: "Unknown"}
 	default:
-		return rexplugin.Badge{Label: strings.ReplaceAll(state, "_", " ")}
+		return sdk.Badge{Label: strings.ReplaceAll(state, "_", " ")}
 	}
 }

@@ -84,6 +84,6 @@ func newCommand() *cobra.Command {
 		}
 		return nil
 	}
-	root.AddCommand(pullRequestsCommand())
+	add("prs", "List open GitHub pull requests for each checkout", showPullRequests)
 	return root
 }

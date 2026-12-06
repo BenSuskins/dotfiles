@@ -1,4 +1,4 @@
-package rexplugin
+package sdk
 
 import (
 	"context"
@@ -56,6 +56,12 @@ type detailed struct {
 type acted struct {
 	request  uint64
 	feedback Badge
+}
+
+// Run starts the dashboard in the current terminal and waits for it to exit.
+func Run(ctx context.Context, title string, source Source, actions Actions) error {
+	_, err := tea.NewProgram(New(ctx, title, source, actions), tea.WithContext(ctx)).Run()
+	return err
 }
 
 // New creates an alternate-screen dashboard for the supplied plugin ports.

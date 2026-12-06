@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
+	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
 type snapshot struct {
 	Scope string
-	List  rexplugin.List
+	List  sdk.List
 }
 
 // NewGitHub uses a private, best-effort snapshot in the user cache directory.
@@ -27,22 +27,22 @@ func NewGitHub() GitHub {
 	return source
 }
 
-func (source GitHub) PrepareList(ctx context.Context) rexplugin.ListRefresh {
+func (source GitHub) PrepareList(ctx context.Context) sdk.ListRefresh {
 	localContext, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	localToken := authToken(localContext, "--no-refresh")
 	scope := credentialScope(localToken)
 	saved := source.readSnapshot(scope)
-	return rexplugin.ListRefresh{
+	return sdk.ListRefresh{
 		Scope: scope,
 		Saved: saved,
-		Load: func(ctx context.Context) (rexplugin.List, string, error) {
+		Load: func(ctx context.Context) (sdk.List, string, error) {
 			return source.refresh(ctx, localToken)
 		},
 	}
 }
 
-func (source GitHub) refresh(ctx context.Context, localToken string) (rexplugin.List, string, error) {
+func (source GitHub) refresh(ctx context.Context, localToken string) (sdk.List, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// Let gh refresh an expiring credential, then use that same credential for
@@ -86,7 +86,7 @@ func credentialScope(token string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (source GitHub) readSnapshot(scope string) *rexplugin.List {
+func (source GitHub) readSnapshot(scope string) *sdk.List {
 	if source.cachePath == "" || scope == "" {
 		return nil
 	}
@@ -101,7 +101,7 @@ func (source GitHub) readSnapshot(scope string) *rexplugin.List {
 	return &saved.List
 }
 
-func (source GitHub) writeSnapshot(scope string, list rexplugin.List) {
+func (source GitHub) writeSnapshot(scope string, list sdk.List) {
 	if source.cachePath == "" || scope == "" {
 		return
 	}

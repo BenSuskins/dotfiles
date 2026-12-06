@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/internal/pullrequests"
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/pullrequests"
 )
 
 func TestSnapshotUsesActiveCredentialAndKeepsLastCompleteList(t *testing.T) {
