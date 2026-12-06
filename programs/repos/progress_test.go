@@ -78,7 +78,7 @@ func TestPlainSummary(t *testing.T) {
 		t.Fatalf("error = %v, want %v", err, errFailed)
 	}
 	summary := output.String()
-	for _, want := range []string{"Updated · 2 new commits", "1 succeeded · 1 skipped · 1 failed", "Uncommitted changes", "Fetch failed"} {
+	for _, want := range []string{"Updated · 2 new commits", "1 succeeded  1 skipped  1 failed", "Uncommitted changes", "Fetch failed"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary does not contain %q: %s", want, summary)
 		}
