@@ -13,9 +13,12 @@ import (
 )
 
 type openPullRequest struct {
-	Number            int                    `json:"number"`
-	Title             string                 `json:"title"`
-	URL               string                 `json:"url"`
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	Author struct {
+		Login string `json:"login"`
+	} `json:"author"`
 	ReviewDecision    string                 `json:"reviewDecision"`
 	StatusCheckRollup *pullRequestCheckState `json:"statusCheckRollup"`
 }
@@ -26,6 +29,9 @@ type pullRequestCheckState struct {
 
 type pullRequestPage struct {
 	Data struct {
+		Viewer struct {
+			Login string `json:"login"`
+		} `json:"viewer"`
 		Repository *struct {
 			PullRequests struct {
 				Nodes    []openPullRequest `json:"nodes"`
@@ -42,12 +48,14 @@ type pullRequestPage struct {
 }
 
 const pullRequestQuery = `query($owner:String!, $name:String!, $cursor:String) {
+	viewer { login }
 	repository(owner:$owner, name:$name) {
 		pullRequests(first:100, after:$cursor, states:OPEN, orderBy:{field:UPDATED_AT, direction:DESC}) {
 			nodes {
 				number
 				title
 				url
+				author { login }
 				reviewDecision
 				statusCheckRollup { state }
 			}
@@ -126,7 +134,11 @@ func listOpenPullRequests(ctx context.Context, path, repository string) ([]openP
 		if page.Data.Repository == nil {
 			return nil, fmt.Errorf("read pull requests for %s: repository was not returned", repository)
 		}
-		pulls = append(pulls, page.Data.Repository.PullRequests.Nodes...)
+		for _, pull := range page.Data.Repository.PullRequests.Nodes {
+			if strings.EqualFold(pull.Author.Login, page.Data.Viewer.Login) {
+				pulls = append(pulls, pull)
+			}
+		}
 		pageInfo := page.Data.Repository.PullRequests.PageInfo
 		if !pageInfo.HasNextPage {
 			return pulls, nil
