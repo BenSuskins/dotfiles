@@ -82,11 +82,8 @@ func run(ctx context.Context, output io.Writer, targets []repository, jobs int, 
 	start := time.Now()
 	if terminal {
 		width, _, _ := term.GetSize(int(file.Fd()))
-		for _, target := range targets {
-			model.widths = max(model.widths, displaywidth.String(safeText(target.name)))
-		}
 		model.terminalWidth = width
-		model.widths = min(model.widths, max(12, width/2))
+		model.widths = max(12, width/2)
 	}
 	workerContext, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -137,7 +134,7 @@ func (model *progress) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.WindowSizeMsg:
 		model.terminalWidth = message.Width
-		model.widths = min(model.repositoryNameWidth(), max(12, message.Width/2))
+		model.widths = max(12, message.Width/2)
 		return model, nil
 	case finished:
 		model.done = true
@@ -179,14 +176,6 @@ func (model *progress) View() tea.View {
 	}
 	lines = append(lines, completed)
 	return tea.NewView(strings.Join(lines, "\n"))
-}
-
-func (model *progress) repositoryNameWidth() int {
-	width := 0
-	for _, target := range model.targets {
-		width = max(width, displaywidth.String(safeText(target.name)))
-	}
-	return width
 }
 
 func (model *progress) row(index int, result result) string {
