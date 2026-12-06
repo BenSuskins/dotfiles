@@ -85,7 +85,6 @@ func run(ctx context.Context, output io.Writer, targets []repository, jobs int, 
 			model.widths = max(model.widths, displaywidth.String(safeText(target.name)))
 		}
 		model.widths = min(model.widths, max(12, width/3))
-		fmt.Fprintf(output, "%-*s  %s\n", model.widths, "REPOSITORY", "BRANCH / RESULT")
 	}
 	workerContext, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -164,8 +163,8 @@ func (model *progress) View() tea.View {
 	}
 	slices.Sort(active)
 	for _, index := range active {
-		lines = append(lines, fmt.Sprintf("%s %s · %s", frames[model.frame%len(frames)],
-			safeText(model.targets[index].name), time.Since(model.active[index]).Truncate(time.Second)))
+		lines = append(lines, fmt.Sprintf("%s %s · %s", model.styleCode(frames[model.frame%len(frames)], "36"),
+			model.styleRepository(safeText(model.targets[index].name)), time.Since(model.active[index]).Truncate(time.Second)))
 	}
 	lines = append(lines, fmt.Sprintf("%d of %d complete", len(model.results), len(model.targets)))
 	return tea.NewView(strings.Join(lines, "\n"))
@@ -176,12 +175,22 @@ func (model *progress) row(index int, result result) string {
 	if model.terminal {
 		name = padName(name, model.widths)
 	}
-	parts := []string{name}
+	parts := []string{model.styleRepository(name)}
 	if result.branch != "" {
-		parts = append(parts, safeText(result.branch))
+		parts = append(parts, model.styleBranch(safeText(result.branch)))
 	}
+	state := model.style(model.stateLabel(result.status), result.status)
 	if result.detail != "" {
-		parts = append(parts, model.style(string(result.status), result.status)+" · "+safeText(result.detail))
+		parts = append(parts, state+"  "+safeText(result.detail))
+	} else {
+		parts = append(parts, state)
+	}
+	for _, pull := range result.pullRequests {
+		indent := "  "
+		if model.terminal {
+			indent = strings.Repeat(" ", model.widths+2)
+		}
+		parts = append(parts, "\n"+indent+model.pullRequestRow(pull))
 	}
 	for _, note := range result.notes {
 		parts = append(parts, "\n  "+safeText(note))
@@ -199,22 +208,15 @@ func (model *progress) summary(ctx context.Context, output io.Writer, start time
 		}
 		counts[item.status]++
 	}
-	fmt.Fprintf(output, "\nFinished in %s · %s · %s · %s",
+	fmt.Fprintf(output, "\nFinished in %s  %s  %s  %s",
 		time.Since(start).Round(time.Millisecond),
 		model.style(fmt.Sprintf("%d succeeded", counts[ok]), ok),
 		model.style(fmt.Sprintf("%d skipped", counts[skipped]), skipped),
 		model.style(fmt.Sprintf("%d failed", counts[failed]), failed))
 	if counts[canceled] > 0 {
-		fmt.Fprintf(output, " · %d canceled", counts[canceled])
+		fmt.Fprintf(output, "  %d canceled", counts[canceled])
 	}
 	fmt.Fprintln(output)
-	for index, repo := range model.targets {
-		result := model.results[index]
-		if result.status != ok {
-			fmt.Fprintf(output, "  %s  %s  %s\n", model.style(string(result.status), result.status),
-				safeText(repo.name), safeText(result.detail))
-		}
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -230,6 +232,39 @@ func (model *progress) style(text string, status outcome) string {
 	}
 	code := map[outcome]string{ok: "32", skipped: "33", failed: "31", canceled: "33"}[status]
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+func (model *progress) stateLabel(status outcome) string {
+	label := string(status)
+	symbol := map[outcome]string{ok: "✓", skipped: "!", failed: "×", canceled: "!"}[status]
+	return symbol + " " + label
+}
+
+func (model *progress) styleRepository(text string) string {
+	return model.styleCode(text, "33")
+}
+
+func (model *progress) styleBranch(text string) string {
+	return model.styleCode(text, "35")
+}
+
+func (model *progress) styleCode(text, code string) string {
+	if !model.color {
+		return text
+	}
+	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+func (model *progress) pullRequestRow(pull openPullRequest) string {
+	number := model.styleCode(fmt.Sprintf("#%d", pull.Number), "35")
+	if model.terminal {
+		number = terminalLink(number, pull.URL)
+	}
+	title := safeText(pull.Title)
+	approval, approvalColor := pull.approvalState()
+	checks, checksColor := pull.checkState()
+	return fmt.Sprintf("%s %s  %s  %s", number, title,
+		model.styleCode(approval, approvalColor), model.styleCode(checks, checksColor))
 }
 
 func padName(name string, width int) string {
