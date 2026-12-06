@@ -10,9 +10,10 @@ import (
 )
 
 type detailLine struct {
-	text   string
-	style  string
-	prefix string
+	text      string
+	style     string
+	prefix    string
+	formatted bool
 }
 
 func (view model) View() tea.View {
@@ -157,7 +158,11 @@ func (view model) body(height int) []string {
 		start := min(view.offset, max(0, len(details)-height))
 		var lines []string
 		for _, line := range details[start:min(len(details), start+height)] {
-			lines = append(lines, line.prefix+paint(line.style, fit(line.text, width)))
+			content := paint(line.style, fit(line.text, width))
+			if line.formatted {
+				content = ansi.TruncateWc(line.text, width, "")
+			}
+			lines = append(lines, line.prefix+content)
 		}
 		return lines
 	case !view.listReady && view.listLoading:

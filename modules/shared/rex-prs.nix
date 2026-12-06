@@ -11,7 +11,7 @@ buildGoModule {
 
   src = ../../programs/rex;
   subPackages = [ "cmd/rex-prs" ];
-  vendorHash = "sha256-eC3vr0xzqJoVAd0B1scMXsdAHMHaIL0xD7DbvkComig=";
+  vendorHash = "sha256-53de9XittBod+sKyaRtE/akHdNGvHsuwkXSTNvQmWao=";
 
   nativeBuildInputs = [ makeWrapper ];
 

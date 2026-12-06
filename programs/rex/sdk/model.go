@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
 )
 
@@ -34,6 +35,9 @@ type model struct {
 	detailLoading bool
 	detailError   error
 	sections      []Section
+
+	renderedDetails      []detailLine
+	renderedDetailsWidth int
 
 	actionRequest uint64
 	feedback      Badge
@@ -87,6 +91,10 @@ func (view model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.WindowSizeMsg:
 		view.width, view.height = message.Width, message.Height
+		view.renderedDetails = nil
+		if view.detail && !view.detailLoading && view.detailError == nil {
+			view = view.withRenderedDetails()
+		}
 	case prepared:
 		view = view.withScope(message.Scope)
 		if message.Saved != nil && (!view.listReady || message.Saved.UpdatedAt.After(view.list.UpdatedAt)) {
@@ -109,6 +117,9 @@ func (view model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if view.detail && message.request == view.detailRequest {
 			view.detailLoading = false
 			view.sections, view.detailError = message.sections, message.err
+			if message.err == nil {
+				view = view.withRenderedDetails()
+			}
 		}
 	case acted:
 		if message.request == view.actionRequest {
@@ -203,6 +214,7 @@ func (view model) key(key string) (tea.Model, tea.Cmd) {
 			view.detailItem = item
 			view.detailLoading = true
 			view.detailError = nil
+			view.renderedDetails = nil
 			view.detailRequest++
 			view.offset = 0
 			return view, func() tea.Msg {
@@ -257,6 +269,19 @@ func (view model) move(key string) model {
 }
 
 func (view model) detailLines() []detailLine {
+	if view.renderedDetails != nil && view.renderedDetailsWidth == view.lineWidth() {
+		return view.renderedDetails
+	}
+	return view.buildDetailLines()
+}
+
+func (view model) withRenderedDetails() model {
+	view.renderedDetails = view.buildDetailLines()
+	view.renderedDetailsWidth = view.lineWidth()
+	return view
+}
+
+func (view model) buildDetailLines() []detailLine {
 	if view.detailLoading {
 		return []detailLine{{text: "◌ Loading details…", style: accent}}
 	}
@@ -276,7 +301,7 @@ func (view model) detailLines() []detailLine {
 		}
 		lines = append(lines, detailLine{text: "›  " + section.Title, style: "1;" + groupAccent(index)})
 		if section.Text != "" {
-			lines = appendDetailEntry(lines, DetailEntry{Text: section.Text}, width, indent)
+			lines = appendDetailEntry(lines, DetailEntry{Text: section.Text, Format: section.Format}, width, indent)
 		}
 		for _, entry := range section.Entries {
 			lines = appendDetailEntry(lines, entry, width, indent)
@@ -302,6 +327,23 @@ func appendDetailEntry(lines []detailLine, entry DetailEntry, width int, indent 
 			if entry.Text == "" {
 				return lines
 			}
+		}
+	}
+	if entry.Format == Markdown {
+		markdownWidth := width
+		if prefix != "" {
+			markdownWidth = max(1, width-displaywidth.String(ansi.Strip(prefix)))
+		}
+		formatted, err := renderMarkdown(entry.Text, markdownWidth)
+		if err == nil {
+			for index, line := range formatted {
+				linePrefix := indent
+				if index == 0 {
+					linePrefix = prefix
+				}
+				lines = append(lines, detailLine{text: line, prefix: linePrefix, formatted: true})
+			}
+			return lines
 		}
 	}
 	for index, part := range strings.Split(strings.ReplaceAll(entry.Text, "\r\n", "\n"), "\n") {

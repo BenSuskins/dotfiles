@@ -71,11 +71,23 @@ const (
 type Section struct {
 	Title   string
 	Text    string
+	Format  ContentFormat // Format applies to Text.
 	Entries []DetailEntry // Rendered after Text in the given order.
 }
 
-// DetailEntry displays an optional state before its plain-text content.
+// DetailEntry displays an optional state before its content.
 type DetailEntry struct {
-	Text  string
-	Badge Badge
+	Text   string
+	Format ContentFormat
+	Badge  Badge
 }
+
+// ContentFormat selects how SDK detail content is rendered.
+type ContentFormat uint8
+
+const (
+	// PlainText is the zero value so existing plugins keep their current output.
+	PlainText ContentFormat = iota
+	// Markdown renders content with the SDK's terminal Markdown style.
+	Markdown
+)

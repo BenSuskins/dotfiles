@@ -6,8 +6,9 @@ Each plugin owns its data source and runs as a standalone executable.
 ## Add a plugin
 
 1. Implement `sdk.Source`. Return an `sdk.List` from `List` and typed
-   `sdk.Section` values from `Details`. Use plain text and semantic
-   `sdk.Tone` values. Honor the context in both methods.
+   `sdk.Section` values from `Details`. Keep content plain text by default and
+   set `Format: sdk.Markdown` for Markdown bodies. Use semantic `sdk.Tone`
+   values. Honor the context in both methods.
 2. Implement `sdk.CachedSource` if the plugin has a saved list. Keep storage in
    the plugin and give the SDK a scope that identifies the account or data set.
    Supply `sdk.Actions` if items can be copied or opened.
