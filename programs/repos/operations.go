@@ -16,10 +16,11 @@ const (
 )
 
 type result struct {
-	branch string
-	status outcome
-	detail string
-	notes  []string
+	branch       string
+	status       outcome
+	detail       string
+	notes        []string
+	pullRequests []openPullRequest
 }
 
 type operation func(context.Context, repository) result

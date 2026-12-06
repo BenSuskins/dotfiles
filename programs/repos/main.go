@@ -68,7 +68,9 @@ func newCommand() *cobra.Command {
 		return pull(ctx, repo, forcePull)
 	})
 	mainCommand := add("main", "Switch to each remote's default branch and fast-forward", func(ctx context.Context, repo repository) result {
-		return switchToDefault(ctx, repo, forceMain)
+		outcome := switchToDefault(ctx, repo, forceMain)
+		outcome.branch = ""
+		return outcome
 	})
 	const forceDescription = "Discard staged and unstaged changes and remove untracked files before updating (keeps ignored files)"
 	pullCommand.Flags().BoolVar(&forcePull, "force", false, forceDescription)
