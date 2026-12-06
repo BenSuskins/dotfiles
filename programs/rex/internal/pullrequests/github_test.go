@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/internal/pullrequests"
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/pullrequests"
 )
 
 func TestGitHubPluginListsAndLoadsSelectedPullRequest(t *testing.T) {

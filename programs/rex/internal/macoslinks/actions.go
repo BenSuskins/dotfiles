@@ -7,13 +7,13 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
+	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
 // Actions opens web links and copies them to the macOS pasteboard.
 type Actions struct{}
 
-func (Actions) Copy(ctx context.Context, item rexplugin.Item) error {
+func (Actions) Copy(ctx context.Context, item sdk.Item) error {
 	address, err := webAddress(item.URL)
 	if err != nil {
 		return err
@@ -24,7 +24,7 @@ func (Actions) Copy(ctx context.Context, item rexplugin.Item) error {
 	return command.Run()
 }
 
-func (Actions) Open(ctx context.Context, item rexplugin.Item) error {
+func (Actions) Open(ctx context.Context, item sdk.Item) error {
 	address, err := webAddress(item.URL)
 	if err != nil {
 		return err

@@ -20,7 +20,8 @@
       name = "repos_prs",
       title = "Toggle my open pull requests",
       shortcut = "cmd+shift+g",
-      command = { "${pkgs.callPackage ./repos.nix { }}/bin/repos", "prs" },
+      category = "repos",
+      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs" },
     }
   '';
 

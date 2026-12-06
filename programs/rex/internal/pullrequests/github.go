@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BenSuskins/dotfiles/programs/repos/rexplugin"
+	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
 type GitHub struct {
@@ -37,30 +37,30 @@ type searchPage struct {
 	}
 }
 
-func (GitHub) List(ctx context.Context) (rexplugin.List, error) {
+func (GitHub) List(ctx context.Context) (sdk.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	list, _, err := listPullRequests(ctx, github)
 	return list, err
 }
 
-func listPullRequests(ctx context.Context, request githubRequest) (rexplugin.List, bool, error) {
+func listPullRequests(ctx context.Context, request githubRequest) (sdk.List, bool, error) {
 	login, err := request(ctx, "api", "--hostname", "github.com", "user", "--jq", ".login")
 	if err != nil {
-		return rexplugin.List{}, false, fmt.Errorf("find signed-in GitHub account: %w", err)
+		return sdk.List{}, false, fmt.Errorf("find signed-in GitHub account: %w", err)
 	}
 	account := strings.TrimSpace(string(login))
 	if account == "" {
-		return rexplugin.List{}, false, errors.New("GitHub returned no signed-in account")
+		return sdk.List{}, false, errors.New("GitHub returned no signed-in account")
 	}
 	search := "is:pr is:open author:" + account
 	var pages []searchPage
 	err = request.readJSON(ctx, &pages, "api", "--hostname", "github.com", "--method", "GET", "--paginate", "--slurp", "search/issues",
 		"-f", "q="+search, "-f", "sort=updated", "-f", "order=desc", "-f", "per_page=100")
 	if err != nil {
-		return rexplugin.List{}, false, fmt.Errorf("list open pull requests: %w", err)
+		return sdk.List{}, false, fmt.Errorf("list open pull requests: %w", err)
 	}
-	var list rexplugin.List
+	var list sdk.List
 	incomplete := len(pages) == 0
 	var total, drafts int
 	seen := make(map[string]bool)
@@ -81,16 +81,16 @@ func listPullRequests(ctx context.Context, request githubRequest) (rexplugin.Lis
 			if !candidate.UpdatedAt.IsZero() {
 				subtitle += " · updated " + candidate.UpdatedAt.Local().Format("Jan 2, 15:04")
 			}
-			var badge rexplugin.Badge
+			var badge sdk.Badge
 			if candidate.Draft {
 				drafts++
-				badge = rexplugin.Badge{Label: "Draft", Tone: rexplugin.Neutral}
+				badge = sdk.Badge{Label: "Draft", Tone: sdk.Neutral}
 			}
 			if candidate.NodeID != "" {
 				ids = append(ids, candidate.NodeID)
 				positions[candidate.NodeID] = len(list.Items)
 			}
-			list.Items = append(list.Items, rexplugin.Item{Title: candidate.Title, URL: candidate.URL, Subtitle: subtitle, Badge: badge})
+			list.Items = append(list.Items, sdk.Item{Title: candidate.Title, URL: candidate.URL, Subtitle: subtitle, Badge: badge})
 		}
 	}
 	list.Summary = fmt.Sprintf("%d open · %d draft", len(list.Items), drafts)
@@ -101,7 +101,7 @@ func listPullRequests(ctx context.Context, request githubRequest) (rexplugin.Lis
 	}
 	states, statusErrors := loadStatuses(ctx, request, ids)
 	if err := ctx.Err(); err != nil {
-		return rexplugin.List{}, false, err
+		return sdk.List{}, false, err
 	}
 	for id, index := range positions {
 		item := &list.Items[index]
@@ -130,10 +130,10 @@ type overview struct {
 	}
 }
 
-func (details overview) sections() []rexplugin.Section {
-	state := rexplugin.Badge{Label: "Ready for review", Tone: rexplugin.Informational}
+func (details overview) sections() []sdk.Section {
+	state := sdk.Badge{Label: "Ready for review", Tone: sdk.Informational}
 	if details.IsDraft {
-		state = rexplugin.Badge{Label: "Draft", Tone: rexplugin.Neutral}
+		state = sdk.Badge{Label: "Draft", Tone: sdk.Neutral}
 	}
 	review := reviewBadge(details.ReviewDecision)
 	if review.Label == "" {
@@ -143,10 +143,10 @@ func (details overview) sections() []rexplugin.Section {
 	if strings.TrimSpace(description) == "" {
 		description = "No description."
 	}
-	overview := rexplugin.Section{Title: "Overview", Entries: []rexplugin.DetailEntry{
+	overview := sdk.Section{Title: "Overview", Entries: []sdk.DetailEntry{
 		{Badge: state}, {Badge: review}, {}, {Text: description},
 	}}
-	checks := rexplugin.Section{Title: "CI checks"}
+	checks := sdk.Section{Title: "CI checks"}
 	for _, check := range details.StatusCheckRollup {
 		name, outcome := check.Name, check.Conclusion
 		if name == "" {
@@ -158,12 +158,12 @@ func (details overview) sections() []rexplugin.Section {
 		if outcome == "" {
 			outcome = check.Status
 		}
-		checks.Entries = append(checks.Entries, rexplugin.DetailEntry{Text: name, Badge: checkBadge(outcome)})
+		checks.Entries = append(checks.Entries, sdk.DetailEntry{Text: name, Badge: checkBadge(outcome)})
 	}
 	if len(checks.Entries) == 0 {
-		checks.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "No checks reported"}}}
+		checks.Entries = []sdk.DetailEntry{{Badge: sdk.Badge{Label: "No checks reported"}}}
 	}
-	return []rexplugin.Section{overview, checks}
+	return []sdk.Section{overview, checks}
 }
 
 type changedFile struct {
@@ -188,7 +188,7 @@ func (entry discussionEntry) time() time.Time {
 	return entry.Created
 }
 
-func (entry discussionEntry) detail() rexplugin.DetailEntry {
+func (entry discussionEntry) detail() sdk.DetailEntry {
 	name := entry.User.Login
 	if name == "" {
 		name = "Unknown account"
@@ -202,10 +202,10 @@ func (entry discussionEntry) detail() rexplugin.DetailEntry {
 	if strings.TrimSpace(entry.Body) != "" {
 		name += "\n" + entry.Body
 	}
-	return rexplugin.DetailEntry{Text: name, Badge: reviewBadge(entry.State)}
+	return sdk.DetailEntry{Text: name, Badge: reviewBadge(entry.State)}
 }
 
-func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Section, error) {
+func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	pull, issue, err := endpoints(item.URL)
@@ -221,23 +221,23 @@ func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Sec
 
 	files, err := readPages[changedFile](ctx, pull+"/files")
 	if err != nil {
-		sections = append(sections, rexplugin.Section{Title: "Changed files", Entries: []rexplugin.DetailEntry{{Text: err.Error(), Badge: rexplugin.Badge{Label: "Could not load files", Tone: rexplugin.Negative}}}})
+		sections = append(sections, sdk.Section{Title: "Changed files", Entries: []sdk.DetailEntry{{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load files", Tone: sdk.Negative}}}})
 	} else {
 		names := make([]string, 0, len(files))
 		for _, file := range files {
 			names = append(names, file.Filename)
 		}
-		section := rexplugin.Section{Title: "Changed files", Text: strings.Join(names, "\n")}
+		section := sdk.Section{Title: "Changed files", Text: strings.Join(names, "\n")}
 		if len(names) == 0 {
-			section.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "No changed files"}}}
+			section.Entries = []sdk.DetailEntry{{Badge: sdk.Badge{Label: "No changed files"}}}
 		} else if len(files) >= changedFilesLimit {
-			section.Entries = []rexplugin.DetailEntry{{Badge: rexplugin.Badge{Label: "File list may be incomplete", Tone: rexplugin.Warning}}}
+			section.Entries = []sdk.DetailEntry{{Badge: sdk.Badge{Label: "File list may be incomplete", Tone: sdk.Warning}}}
 		}
 		sections = append(sections, section)
 	}
 
 	var discussion []discussionEntry
-	var messages []rexplugin.DetailEntry
+	var messages []sdk.DetailEntry
 	for _, stream := range []struct{ name, endpoint string }{
 		{"comments", issue + "/comments"},
 		{"reviews", pull + "/reviews"},
@@ -245,7 +245,7 @@ func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Sec
 	} {
 		entries, err := readPages[discussionEntry](ctx, stream.endpoint)
 		if err != nil {
-			messages = append(messages, rexplugin.DetailEntry{Text: err.Error(), Badge: rexplugin.Badge{Label: "Could not load " + stream.name, Tone: rexplugin.Negative}})
+			messages = append(messages, sdk.DetailEntry{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load " + stream.name, Tone: sdk.Negative}})
 		}
 		discussion = append(discussion, entries...)
 	}
@@ -255,15 +255,15 @@ func (GitHub) Details(ctx context.Context, item rexplugin.Item) ([]rexplugin.Sec
 	for _, entry := range discussion {
 		if entry.State != "PENDING" {
 			if len(messages) > 0 {
-				messages = append(messages, rexplugin.DetailEntry{})
+				messages = append(messages, sdk.DetailEntry{})
 			}
 			messages = append(messages, entry.detail())
 		}
 	}
 	if len(messages) == 0 {
-		messages = append(messages, rexplugin.DetailEntry{Badge: rexplugin.Badge{Label: "No discussion yet"}})
+		messages = append(messages, sdk.DetailEntry{Badge: sdk.Badge{Label: "No discussion yet"}})
 	}
-	return append(sections, rexplugin.Section{Title: "Discussion", Entries: messages}), nil
+	return append(sections, sdk.Section{Title: "Discussion", Entries: messages}), nil
 }
 
 func endpoints(rawURL string) (string, string, error) {

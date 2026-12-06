@@ -44,7 +44,7 @@ function plugins.register(plugin)
   rex.action {
     name = plugin.name,
     title = plugin.title,
-    category = "repos",
+    category = plugin.category or "plugins",
     run = toggle,
   }
   rex.bind(plugin.shortcut, plugin.name)
