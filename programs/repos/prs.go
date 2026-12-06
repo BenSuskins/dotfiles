@@ -94,7 +94,7 @@ func listOpenPullRequests(ctx context.Context, path, repository string) ([]openP
 	var pulls []openPullRequest
 	cursor := ""
 	for {
-		arguments := []string{"api", "graphql", "-f", "query=" + pullRequestQuery,
+		arguments := []string{"api", "graphql", "--hostname", "github.com", "-f", "query=" + pullRequestQuery,
 			"-F", "owner=" + owner, "-F", "name=" + name}
 		if cursor != "" {
 			arguments = append(arguments, "-F", "cursor="+cursor)
