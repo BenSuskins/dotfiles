@@ -76,7 +76,7 @@
       flake = false;
     };
     rea = {
-      url = "github:morluto/rea/rea-agents-6.7.0";
+      url = "github:morluto/rea/rea-agents-7.0.0";
       flake = false;
     };
   };
