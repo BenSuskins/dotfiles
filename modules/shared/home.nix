@@ -71,6 +71,17 @@ in
         lib,
         ...
       }:
+      let
+        factoryEnabled = hostRole == "personal";
+        factoryPackage = pkgs.callPackage ./rex-package.nix {
+          commandName = "rex-factory";
+          runtimePackages = [
+            pkgs.gh
+            pkgs.git
+            config.programs.codex.package
+          ];
+        };
+      in
       {
         targets.darwin.copyApps.enable = true;
         targets.darwin.linkApps.enable = false;
@@ -83,15 +94,29 @@ in
               pkgs
               hostRole
               agents
+              factoryPackage
               ;
           };
           sessionPath = [
             "$HOME/.local/bin"
           ];
           enableNixpkgsReleaseCheck = false;
-          packages = pkgs.callPackage ../${hostRole}/packages.nix { };
+          packages =
+            pkgs.callPackage ../${hostRole}/packages.nix { } ++ lib.optional factoryEnabled factoryPackage;
           stateVersion = "23.11";
         };
+        launchd.agents.rex-factory = lib.mkIf factoryEnabled {
+          enable = true;
+          config = {
+            ProgramArguments = [
+              "${factoryPackage}/bin/rex-factory"
+              "serve"
+            ];
+            KeepAlive = true;
+            RunAtLoad = true;
+          };
+        };
+
         programs =
           (import ./programs.nix {
             inherit
