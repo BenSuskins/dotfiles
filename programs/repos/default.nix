@@ -10,7 +10,7 @@ buildGoModule {
   pname = "repos";
   version = "0.1.0";
 
-  src = ../../programs/repos;
+  src = ./.;
   vendorHash = "sha256-R01AosSVZiFqonKUW9F9W8OnDzDQy3BlLZ3SlKKcJFg=";
 
   nativeBuildInputs = [ makeWrapper ];

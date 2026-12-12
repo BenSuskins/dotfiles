@@ -3,7 +3,6 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     # Pinned to the last rev with a cached darwin starship build; the current
     # unstable starship (1.26.0) has no darwin binary and fails to link on
     # macOS 26 (cctools ld64 crash). Drop this once 1.26.0 lands in the cache.
@@ -93,7 +92,6 @@
       home-manager,
       nix-plist-manager,
       nixpkgs,
-      nixpkgs-unstable,
       nixpkgs-starship,
       herdr,
       mattpocock-skills,
@@ -120,12 +118,8 @@
         };
       };
       system = "aarch64-darwin";
-      hosts = [
-        "personal"
-        "work"
-      ];
       mkDarwinConfig =
-        host:
+        host: user:
         darwin.lib.darwinSystem {
           inherit system;
           specialArgs = {
@@ -143,7 +137,7 @@
                 ;
               inherit apple-design ui-ux-pro-max;
             };
-            userInfo = userInfo.${host};
+            userInfo = user;
             hostRole = host;
           };
           modules = [
@@ -172,7 +166,7 @@
             }
             {
               nix-homebrew = {
-                user = userInfo.${host}.username;
+                user = user.username;
                 enable = true;
                 taps = {
                   "homebrew/homebrew-core" = homebrew-core;
@@ -184,11 +178,11 @@
                 autoMigrate = true;
               };
             }
-            ./hosts/${host}
+            ./modules/shared
           ];
         };
     in
     {
-      darwinConfigurations = nixpkgs.lib.genAttrs hosts (host: mkDarwinConfig host);
+      darwinConfigurations = nixpkgs.lib.mapAttrs mkDarwinConfig userInfo;
     };
 }
