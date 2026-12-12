@@ -6,6 +6,9 @@
   agents,
 }:
 
+let
+  rexPrs = pkgs.callPackage ../../programs/rex/rex-prs.nix { };
+in
 {
   # A symlink into the working copy, not a copy in the Nix store. Editing a Lua
   # file takes effect the next time Neovim starts, with no rebuild and no
@@ -21,14 +24,14 @@
       title = "Toggle my open pull requests",
       shortcut = "cmd+shift+g",
       category = "repos",
-      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs" },
+      command = { "${rexPrs}/bin/rex-prs" },
     }
     plugins.register {
       name = "repos_prs_review_requested",
       title = "Toggle pull requests to review",
       shortcut = "cmd+shift+r",
       category = "repos",
-      command = { "${pkgs.callPackage ./rex-prs.nix { }}/bin/rex-prs", "--view=review-requested" },
+      command = { "${rexPrs}/bin/rex-prs", "--view=review-requested" },
     }
   '';
 
