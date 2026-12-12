@@ -312,11 +312,11 @@
     "pstack": {
       "flake": false,
       "locked": {
-        "lastModified": 1796509554,
-        "narHash": "sha256-tYYR3ui64hmYiXH7XYnkg/TkqXgs2Az7UxGl39gjRyw=",
+        "lastModified": 1796814299,
+        "narHash": "sha256-ox7pCbcd5Rec+LBK6r7bq+Q0mUQp2sAIRFhqHjheEPc=",
         "owner": "cursor",
         "repo": "plugins",
-        "rev": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+        "rev": "ab27515e72d4e862824ea8fe979633183f36869d",
         "type": "github"
       },
       "original": {
