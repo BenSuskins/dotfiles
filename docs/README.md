@@ -1,87 +1,49 @@
 # dotfiles
 
-> Declarative macOS configuration via Nix flakes, nix-darwin, and home-manager.
+Rebuild an Apple Silicon Mac with Nix, nix-darwin and Home Manager.
+The active profile is `personal`. The `work` profile is a dormant template with placeholder account details.
 
-## Overview
+## First setup
 
-A Nix flake managing my macOS setup across two profiles — `personal` and
-`work` — with shared modules for common programs (neovim, zsh, git, starship,
-direnv) and host-specific overrides for packages, Homebrew casks, and dock
-entries. Homebrew casks are managed declaratively with `cleanup = "zap"`, so
-unmanaged apps are removed.
+Install [Nix](https://nixos.org/download) with flakes enabled. The Determinate
+installer manages Nix separately from nix-darwin on these Macs.
 
-## Tech Stack
+Clone here so the Neovim symlink and shell aliases resolve.
 
-- [Nix](https://nixos.org/) flakes
-- [nix-darwin](https://github.com/LnL7/nix-darwin) — macOS system config
-- [home-manager](https://github.com/nix-community/home-manager) — per-user config
-- Nixpkgs + Homebrew (for GUI apps via casks)
-
-## Project Structure
-
-```
-dotfiles/
-├── flake.nix             # Entry point — defines `personal` and `work` Darwin configs
-├── hosts/
-│   ├── personal/         # Host entry point importing relevant modules
-│   └── work/
-├── modules/
-│   ├── shared/           # Common config used by both hosts (programs, packages, casks, system)
-│   ├── personal/         # Personal-only overrides
-│   └── work/             # Work-only overrides
-├── programs/             # Dotfiles symlinked into ~/.config (neovim, ghostty, starship)
-└── docs/
+```sh
+mkdir -p ~/workspace
+git clone git@github.com:BenSuskins/dotfiles.git ~/workspace/dotfiles
+cd ~/workspace/dotfiles
 ```
 
-## Getting Started
+Check the username and Git email in [flake.nix](../flake.nix) against your
+account.
 
-### Prerequisites
+Build first to check the configuration without activating it.
 
-- macOS (Apple Silicon or Intel)
-- [Nix](https://nixos.org/download) installed (Determinate Systems installer recommended)
-
-### Setup
-
-```bash
-git clone git@github.com:bensuskins/dotfiles.git
-cd dotfiles
-
-# First-time apply (before darwin-rebuild is available)
-nix run nix-darwin -- switch --flake .#personal   # or .#work
+```sh
+sudo nix run nix-darwin/master#darwin-rebuild -- build --flake .#personal
 ```
 
-Verify: re-open the terminal. `darwin-rebuild --version` should return a version and `zsh`/`starship`/`neovim` should reflect the configured setup.
+**Activation can remove unmanaged Homebrew apps and their data** because
+cleanup uses `zap`. Review `brew list --cask` against the shared and profile
+cask lists before switching.
 
-## Commands
+```sh
+sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake .#personal
+```
 
-| Command | Purpose |
-|---------|---------|
-| `sudo darwin-rebuild switch --flake .#personal` | Apply the personal config |
-| `sudo darwin-rebuild switch --flake .#work` | Apply the work config |
-| `sudo darwin-rebuild build --flake .#<host>` | Build only (validate without applying) |
-| `sudo darwin-rebuild rollback` | Revert to the previous generation |
-| `nix flake update` | Update flake inputs |
-| `nixfmt-rfc-style <file.nix>` | Format a Nix file |
+## Everyday changes
 
-## Troubleshooting
+Open a new terminal. Run `rebuild` to build the current profile and `switch`
+to apply it. Both aliases use `~/workspace/dotfiles`.
 
-See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for common issues and fixes.
+- Edit [shared settings](../modules/shared/) for both Macs.
+- Put only additions in [personal](../modules/personal/).
+  [home.nix](../modules/shared/home.nix) combines each list with its shared
+  defaults and selects Dock entries.
+- The [repos CLI](../programs/repos/) and [Rex plugins](../programs/rex/) each keep their Nix build alongside their Go source.
+- Edit [Neovim](../programs/neovim/) directly. Restart Neovim to pick up changes.
 
-## Resources
-
-- [Nix Manual](https://nixos.org/manual/nix/stable/)
-- [Nix Packages Search](https://search.nixos.org/packages)
-- [home-manager Options](https://home-manager-options.extranix.com)
-- [nix-darwin Options](https://nix-darwin.github.io/nix-darwin/manual/)
-
-## Acknowledgments
-
-Based on [dustinlyons/nixos-config](https://github.com/dustinlyons/nixos-config).
-
-## Security
-
-See [SECURITY.md](SECURITY.md) for vulnerability reporting.
-
-## License
-
-[MIT](../LICENSE)
+See [troubleshooting](TROUBLESHOOTING.md), [security](SECURITY.md) and
+[license](../LICENSE). Based on [dustinlyons/nixos-config](https://github.com/dustinlyons/nixos-config).

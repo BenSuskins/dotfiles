@@ -9,7 +9,7 @@ buildGoModule {
   pname = "rex-prs";
   version = "0.1.0";
 
-  src = ../../programs/rex;
+  src = ./.;
   subPackages = [ "cmd/rex-prs" ];
   vendorHash = "sha256-53de9XittBod+sKyaRtE/akHdNGvHsuwkXSTNvQmWao=";
 

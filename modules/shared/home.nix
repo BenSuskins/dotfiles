@@ -51,15 +51,13 @@ in
 
   homebrew = {
     enable = true;
-    casks = pkgs.callPackage ../${hostRole}/casks.nix { };
+    casks = import ./casks.nix ++ pkgs.callPackage ../${hostRole}/casks.nix { };
     onActivation = {
       cleanup = "zap";
       upgrade = true;
       autoUpdate = true;
     };
-    brews = pkgs.callPackage ../${hostRole}/brews.nix { };
-    masApps = {
-    };
+    brews = import ./brews.nix ++ pkgs.callPackage ../${hostRole}/brews.nix { };
   };
 
   home-manager = {
@@ -89,7 +87,7 @@ in
             "$HOME/.local/bin"
           ];
           enableNixpkgsReleaseCheck = false;
-          packages = pkgs.callPackage ../${hostRole}/packages.nix { };
+          packages = pkgs.callPackage ./packages.nix { } ++ pkgs.callPackage ../${hostRole}/packages.nix { };
           stateVersion = "23.11";
         };
         programs =
