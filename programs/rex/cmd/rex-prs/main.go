@@ -13,8 +13,10 @@ import (
 )
 
 func main() {
-	view, title, err := parseOptions(os.Args[1:])
-	if err == nil {
+	view, title, request, err := parseOptions(os.Args[1:])
+	if err == nil && request.kind != "" {
+		err = writeJSON(context.Background(), os.Stdout, pullrequests.NewGitHub(view), request)
+	} else if err == nil {
 		err = sdk.Run(context.Background(), title, pullrequests.NewGitHub(view), macoslinks.Actions{})
 	}
 	if err != nil {
@@ -23,22 +25,31 @@ func main() {
 	}
 }
 
-func parseOptions(arguments []string) (pullrequests.View, string, error) {
+// jsonRequest selects machine-readable output instead of the dashboard.
+type jsonRequest struct {
+	kind string // Empty, saved, list or details.
+	url  string // The pull request for details.
+}
+
+func parseOptions(arguments []string) (pullrequests.View, string, jsonRequest, error) {
+	var request jsonRequest
 	flags := flag.NewFlagSet("rex-prs", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	viewName := flags.String("view", "mine", "pull request view: mine or review-requested")
+	flags.StringVar(&request.kind, "json", "", "print JSON: saved, list or details")
+	flags.StringVar(&request.url, "url", "", "pull request URL for --json=details")
 	if err := flags.Parse(arguments); err != nil {
-		return 0, "", err
+		return 0, "", request, err
 	}
 	if flags.NArg() > 0 {
-		return 0, "", fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return 0, "", request, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	switch *viewName {
 	case "mine":
-		return pullrequests.ViewMyPullRequests, "My open pull requests", nil
+		return pullrequests.ViewMyPullRequests, "My open pull requests", request, nil
 	case "review-requested":
-		return pullrequests.ViewReviewRequests, "Pull requests to review", nil
+		return pullrequests.ViewReviewRequests, "Pull requests to review", request, nil
 	default:
-		return 0, "", fmt.Errorf("unknown pull request view %q; want mine or review-requested", *viewName)
+		return 0, "", request, fmt.Errorf("unknown pull request view %q; want mine or review-requested", *viewName)
 	}
 }
