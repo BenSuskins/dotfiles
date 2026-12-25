@@ -73,11 +73,11 @@
     "ecc-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1797501194,
-        "narHash": "sha256-fNHDNN7WQ+2CXeVUNZa9JpyR7C6YMo3gdMciuhIbv1I=",
+        "lastModified": 1797873856,
+        "narHash": "sha256-2Xtj+VRkvWeA50ufwjd2fTTPyMkO9TrdvBBPIp39VMw=",
         "owner": "affaan-m",
         "repo": "ECC",
-        "rev": "212717e508c9a0f30032cda16d192cc5c3fa976b",
+        "rev": "2cf567c031dc11b42375b90924b6bbeed6bed43e",
         "type": "github"
       },
       "original": {
