@@ -210,11 +210,11 @@
     "ibelick-skills": {
       "flake": false,
       "locked": {
-        "lastModified": 1796979212,
-        "narHash": "sha256-7NGuKb4bAThvueDIHp69Xk0xffGjQuj1Qo9yLvBmXzs=",
+        "lastModified": 1797913488,
+        "narHash": "sha256-rUoIdgnRIvvIknfr/CYLeY69sWytUD/bexOTDvXbxoQ=",
         "owner": "ibelick",
         "repo": "skills",
-        "rev": "9cbc21ecaadc099e4ba6478b051b615cbe9d066a",
+        "rev": "ef332adc35f41d86b21314bdfb9f413913d15096",
         "type": "github"
       },
       "original": {
