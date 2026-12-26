@@ -33,7 +33,25 @@ in
       category = "repos",
       command = { "${rexPrs}/bin/rex-prs", "--view=review-requested" },
     }
+    -- Trial: the review list as a custom block. Older versions of Rex have no
+    -- block plugins, so they keep only the dashboards above.
+    if rex.plugin then
+      rex.plugin {
+        name = "com.bensuskins.dotfiles",
+        module = "pull_requests",
+        settings = { command = { "${rexPrs}/bin/rex-prs", "--view=review-requested" } },
+      }
+      plugins.register {
+        name = "repos_prs_review_block",
+        title = "Toggle pull requests to review (block)",
+        shortcut = "cmd+alt+r",
+        category = "repos",
+        flavor = "com.bensuskins.dotfiles.review",
+      }
+    end
   '';
+  # Rex loads block modules from the directory that holds init.lua.
+  ".config/rex/pull_requests.lua".source = ../../programs/rex/blocks/pull_requests.lua;
 
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;
