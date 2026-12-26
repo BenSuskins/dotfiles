@@ -9,25 +9,38 @@ local open_command = rex.settings.open_command or { "/usr/bin/open" }
 local details_delay = 0.3 -- Seconds the selection must rest before details load.
 local wide = 110 -- Columns needed to place details beside the list.
 
+-- Neon marks what needs attention; everything else stays gray. Light terminals
+-- get a darker shade of the same hue.
+local color = {
+  green = { light = "#1a7f37", dark = "#64ff35" },
+  yellow = { light = "#9a6700", dark = "#ffe600" },
+  pink = { light = "#cf222e", dark = "#ff477e" },
+  cyan = { light = "#0969da", dark = "#00e5ff" },
+  gray = { light = "#6e7781", dark = "#7d8590" },
+  surface = { light = "#eaeef2", dark = "#262b36" },
+}
+
 local style = {
   heading = rex.tui.style { bold = true },
-  accent = rex.tui.style { fg = "cyan", bold = true },
-  muted = rex.tui.style { dim = true },
-  positive = rex.tui.style { fg = "green" },
-  warning = rex.tui.style { fg = "yellow" },
-  negative = rex.tui.style { fg = "red" },
-  info = rex.tui.style { fg = "cyan" },
+  section = rex.tui.style { fg = color.gray, bold = true },
+  accent = rex.tui.style { fg = color.cyan, bold = true },
+  muted = rex.tui.style { fg = color.gray },
+  positive = rex.tui.style { fg = color.green },
+  warning = rex.tui.style { fg = color.yellow },
+  negative = rex.tui.style { fg = color.pink, bold = true },
+  selected = rex.tui.style { bg = color.surface },
+  rule = rex.tui.style { fg = color.surface },
 }
-style.neutral = style.muted
+style.neutral, style.info = style.muted, style.muted
 
 local icons = { positive = "✓", warning = "◷", negative = "×", info = "◌", neutral = "·" }
 
 -- Groups are ordered by what the reviewer can act on first.
 local groups = {
-  { title = "Ready to review" },
-  { title = "Waiting for CI" },
-  { title = "CI failing" },
-  { title = "Drafts" },
+  { label = "● Ready to review", style = style.positive },
+  { label = "◷ Waiting for CI", style = style.warning },
+  { label = "× CI failing", style = style.negative },
+  { label = "○ Draft", style = style.muted },
 }
 
 local function group_of(item)
@@ -245,7 +258,7 @@ local function detail_lines(entry, width)
     if #lines > 0 then
       add("")
     end
-    add(text, style.accent)
+    add(text:upper(), style.section)
   end
 
   for _, section in ipairs(entry.sections) do
@@ -270,7 +283,7 @@ local function detail_lines(entry, width)
         end
       end
       if passed > 0 then
-        add(icons.positive .. " " .. passed .. " passed", style.positive)
+        add(icons.positive .. " " .. passed .. " passed", style.muted)
       end
     else
       heading(section.title)
@@ -294,7 +307,13 @@ local function detail_lines(entry, width)
 end
 
 local function fit(text, width)
-  return rex.text.truncate(tostring(text):gsub("%c", " "), math.max(0, width))
+  text = tostring(text):gsub("%c", " ")
+  if rex.text.width(text) <= width then
+    return text
+  elseif width < 1 then
+    return ""
+  end
+  return rex.text.truncate(text, width - 1) .. "…"
 end
 
 local function draw_details(self, frame)
@@ -338,26 +357,28 @@ local function draw_details(self, frame)
   end
 end
 
-local function list_rows(cache)
-  local rows, counts, selected_row = {}, {}, 1
-  for _, item in ipairs(cache.items) do
-    counts[item.group] = (counts[item.group] or 0) + 1
+-- Each card is a title line and a status line, with a blank line between cards.
+local card_height = 3
+
+local function draw_card(frame, y, item, selected)
+  local group = groups[item.group]
+  local edge = group.style(selected and "┃" or "│")
+  local title = fit(item.title, frame.width - 4)
+  frame:print(1, y, edge, " ", selected and style.heading(title) or title)
+  if y < frame.height then
+    local status = fit(group.label, frame.width - 4)
+    -- "team/service#42 · updated …" becomes "service #42".
+    local repository, number = item.subtitle:match("([^/%s]+)#(%d+)")
+    local reference = repository and (repository .. " #" .. number) or ""
+    reference = fit(reference, frame.width - rex.text.width(status) - 6)
+    frame:print(1, y + 1, edge, " ", style.muted(reference))
+    frame:print_right(y + 1, group.style(status .. " "))
   end
-  local previous
-  for index, item in ipairs(cache.items) do
-    if item.group ~= previous then
-      if previous then
-        rows[#rows + 1] = {}
-      end
-      rows[#rows + 1] = { heading = groups[item.group].title, count = counts[item.group] }
-      previous = item.group
-    end
-    rows[#rows + 1] = { item = item, selected = index == cache.selected }
-    if index == cache.selected then
-      selected_row = #rows
+  if selected then
+    for line = y, math.min(y + 1, frame.height) do
+      frame:row(line):apply(style.selected)
     end
   end
-  return rows, selected_row
 end
 
 local function draw_list(self, frame)
@@ -369,26 +390,16 @@ local function draw_list(self, frame)
     elseif not cache.fresh then
       message = "Loading pull requests…"
     end
-    frame:print(1, 1, message_style(fit(message, frame.width)))
+    frame:print(3, 1, message_style(fit(message, frame.width - 2)))
     return
   end
 
-  local rows, selected_row = list_rows(cache)
-  local top = math.max(0, math.min(selected_row - math.ceil(frame.height / 2), #rows - frame.height))
-  for y = 1, math.min(frame.height, #rows - top) do
-    local row = rows[y + top]
-    if row.heading then
-      frame:print(1, y, style.accent(row.heading), " ", style.muted(row.count))
-    elseif row.item then
-      local reference = row.item.subtitle:match("^%S+") or ""
-      if frame.width < 70 then
-        reference = reference:match("[^/]+$") or reference
-      end
-      reference = fit(reference, math.floor(frame.width / 2))
-      local title = fit(row.item.title, frame.width - rex.text.width(reference) - 4)
-      frame:print(1, y, row.selected and style.accent("› ") or "  ", row.selected and style.heading(title) or title)
-      frame:print_right(y, style.muted(reference))
-    end
+  -- Scroll by whole cards and keep the selected one near the middle.
+  local visible = math.max(1, math.floor((frame.height + 1) / card_height))
+  local first = math.max(1, math.min(cache.selected - math.floor(visible / 2), #cache.items - visible + 1))
+  for offset = 0, math.min(visible, #cache.items - first + 1) - 1 do
+    local index = first + offset
+    draw_card(frame, offset * card_height + 1, cache.items[index], index == cache.selected)
   end
 end
 
@@ -469,14 +480,16 @@ rex.block_type {
     if frame.width < 40 then
       right = ""
     end
-    local title = cache.list and ("To review · " .. #cache.items) or "To review"
-    header:print(1, 1, style.heading(fit(title, frame.width - #right - 1)))
-    header:print_right(1, style.muted(right))
+    header:print(3, 1, style.heading(fit("To review", frame.width - 2)))
+    if cache.list and frame.width >= 16 then
+      header:print(14, 1, style.accent(#cache.items))
+    end
+    header:print_right(1, style.muted(right .. " "))
 
     if cache.error and #cache.items > 0 then
-      header:print(1, 2, style.warning(fit("Refresh failed: " .. cache.error, frame.width)))
+      header:print(3, 2, style.warning(fit("Refresh failed: " .. cache.error, frame.width - 2)))
     elseif cache.list and cache.list.notice ~= "" then
-      header:print(1, 2, style.warning(fit(cache.list.notice, frame.width)))
+      header:print(3, 2, style.warning(fit(cache.list.notice, frame.width - 2)))
     end
 
     if #cache.items == 0 then
@@ -486,17 +499,19 @@ rex.block_type {
       local gutter
       gutter, details = details:cut_left(3)
       for y = 1, gutter.height do
-        gutter:print(2, y, style.muted("│"))
+        gutter:print(2, y, style.rule("│"))
       end
       draw_list(self, list)
       draw_details(self, details)
     else
-      -- Give the list what it needs, up to half of a short pane.
-      local rows = list_rows(cache)
-      local list, details = content:cut_top(math.min(#rows, math.max(1, math.floor(content.height / 2))))
-      local rule
+      -- Give the list what it needs, up to 60% of the pane.
+      -- Whole cards only, so no gap is left above the rule.
+      local cards = math.max(1, math.floor((content.height * 0.6 + 1) / card_height))
+      local list, details = content:cut_top(math.min(#cache.items, cards) * card_height - 1)
+      local rule, _
       rule, details = details:cut_top(1)
-      rule:print(1, 1, style.muted(("─"):rep(rule.width)))
+      rule:print(1, 1, style.rule(("─"):rep(rule.width)))
+      _, details = details:cut_left(2)
       draw_list(self, list)
       draw_details(self, details)
     end
