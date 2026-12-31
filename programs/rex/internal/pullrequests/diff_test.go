@@ -70,3 +70,18 @@ func TestProgressFollowsLinesAfterPush(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePatchMarksEditedWords(t *testing.T) {
+	patch := "@@ -1,3 +1,4 @@\n-timeout: 30s # slow\n-gone\n+timeout: 45s # slow\n+something else entirely\n+extra\n same"
+	var marked []string
+	for _, line := range parsePatch("notes.txt", patch) {
+		for _, span := range line.Text {
+			if strings.HasSuffix(span[1], "!") {
+				marked = append(marked, line.Kind+span[0])
+			}
+		}
+	}
+	if strings.Join(marked, " ") != "-30s +45s" {
+		t.Errorf("marked %q", marked)
+	}
+}

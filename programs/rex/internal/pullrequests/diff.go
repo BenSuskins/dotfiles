@@ -18,7 +18,8 @@ type Line struct {
 	Text []Span `json:"text"`
 }
 
-// Span is a piece of text and its syntax class, which may be empty.
+// Span is a piece of text and its syntax class, which may be empty. The class
+// ends with "!" where an edited line differs from the line that it replaces.
 type Span [2]string
 
 func (line Line) plain() string {
@@ -75,7 +76,83 @@ func parsePatch(name, patch string) []Line {
 		lines = append(lines, line)
 	}
 	highlightHunk(lexer, lines[start:])
+	markEdits(lines)
 	return lines
+}
+
+// markEdits compares each removed line with the added line that replaces it.
+func markEdits(lines []Line) {
+	for index := 0; index < len(lines); {
+		removed := index
+		for index < len(lines) && lines[index].Kind == "-" {
+			index++
+		}
+		added := index
+		for index < len(lines) && lines[index].Kind == "+" {
+			index++
+		}
+		if added > removed {
+			for offset := 0; removed+offset < added && added+offset < index; offset++ {
+				markEdit(&lines[removed+offset], &lines[added+offset])
+			}
+		}
+		if index == removed {
+			index++
+		}
+	}
+}
+
+func markEdit(old, new *Line) {
+	before, after := []rune(old.plain()), []rune(new.plain())
+	shorter := min(len(before), len(after))
+	prefix := 0
+	for prefix < shorter && before[prefix] == after[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < shorter-prefix && before[len(before)-1-suffix] == after[len(after)-1-suffix] {
+		suffix++
+	}
+	// Marking part of a word is hard to read, so grow to whole words.
+	for prefix > 0 && isWord(before[prefix-1]) {
+		prefix--
+	}
+	for suffix > 0 && isWord(before[len(before)-suffix]) {
+		suffix--
+	}
+	// Two lines with little in common are not an edit of each other.
+	common := len([]rune(strings.TrimSpace(string(before[:prefix])))) + suffix
+	if common*3 < max(len(before), len(after)) {
+		return
+	}
+	old.mark(prefix, len(before)-suffix)
+	new.mark(prefix, len(after)-suffix)
+}
+
+func isWord(character rune) bool {
+	return character == '_' || unicode.IsLetter(character) || unicode.IsDigit(character)
+}
+
+func (line *Line) mark(from, to int) {
+	if from >= to {
+		return
+	}
+	marked := []Span{}
+	position := 0
+	for _, span := range line.Text {
+		text := []rune(span[0])
+		start := min(max(from-position, 0), len(text))
+		end := min(max(to-position, start), len(text))
+		for _, part := range []Span{
+			{string(text[:start]), span[1]}, {string(text[start:end]), span[1] + "!"}, {string(text[end:]), span[1]},
+		} {
+			if part[0] != "" {
+				marked = append(marked, part)
+			}
+		}
+		position += len(text)
+	}
+	line.Text = marked
 }
 
 func wholeFile(name, content string) []Line {

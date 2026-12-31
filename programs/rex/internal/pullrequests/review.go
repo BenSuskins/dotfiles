@@ -2,6 +2,7 @@ package pullrequests
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,6 +130,10 @@ func (GitHub) Files(ctx context.Context, rawURL string) (Review, error) {
 			review.Files = append(review.Files, entry)
 		}
 	}
+	// The block shows files below their folder, so keep each folder together.
+	slices.SortStableFunc(review.Files, func(first, second ReviewFile) int {
+		return cmp.Or(strings.Compare(path.Dir(first.Path), path.Dir(second.Path)), strings.Compare(first.Path, second.Path))
+	})
 	// Generated files are rarely worth reading, so they go last.
 	review.Files = append(review.Files, generated...)
 	saved, err := loadProgress(rawURL)

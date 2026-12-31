@@ -13,12 +13,15 @@ local color = {
   cyan = { light = "#0969da", dark = "#00e5ff" },
   gray = { light = "#6e7781", dark = "#7d8590" },
   surface = { light = "#eaeef2", dark = "#262b36" },
-  cursor = { light = "#d0d7de", dark = "#3a4254" },
-  added = { light = "#dafbe1", dark = "#11291b" },
-  removed = { light = "#ffebe9", dark = "#331620" },
+  cursor = { light = "#dde3ea", dark = "#2f3242" },
+  faint = { light = "#afb8c1", dark = "#4c5166" },
+  added = { light = "#e6ffec", dark = "#1e2f2f" },
+  added_word = { light = "#abf2bc", dark = "#2a5e47" },
+  removed = { light = "#ffebe9", dark = "#33222f" },
+  removed_word = { light = "#ffc1ba", dark = "#71294a" },
   violet = { light = "#8250df", dark = "#c4a7ff" },
-  sand = { light = "#0a3069", dark = "#e6c99a" },
-  blue = { light = "#0550ae", dark = "#8ab8ff" },
+  sand = { light = "#0a3069", dark = "#e3d9a0" },
+  blue = { light = "#0550ae", dark = "#8fd3ff" },
 }
 
 local style = {
@@ -34,6 +37,9 @@ local style = {
   cursor = rex.tui.style { bg = color.cursor },
   added = rex.tui.style { bg = color.added },
   removed = rex.tui.style { bg = color.removed },
+  added_word = rex.tui.style { bg = color.added_word },
+  removed_word = rex.tui.style { bg = color.removed_word },
+  faint = rex.tui.style { fg = color.faint },
   -- Syntax classes from rex-prs. They stay softer than the neon status colors.
   comment = rex.tui.style { fg = color.gray, italic = true },
   keyword = rex.tui.style { fg = color.violet },
