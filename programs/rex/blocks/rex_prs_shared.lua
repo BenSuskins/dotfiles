@@ -93,6 +93,17 @@ function shared.fetch(self, arguments, done, options)
   end, options)
 end
 
+local function blocks_in(session_id)
+  local target = { session_id = session_id }
+  local listing, err = rex.call("session.list_blocks", target)
+  -- Before 1.1.0-preview.4, only an attached client may list blocks.
+  if not listing and rex.call("session.attach", target) then
+    listing, err = rex.call("session.list_blocks", target)
+    rex.call("session.detach", target)
+  end
+  return listing and listing.blocks, err
+end
+
 -- Opens a block in a new tab of the session that holds this block. It waits for
 -- the server, so call it from a key or self:after, never from a done callback.
 function shared.open_tab(self, block, label)
@@ -101,8 +112,9 @@ function shared.open_tab(self, block, label)
     return nil, err
   end
   for _, session in ipairs(listing.sessions) do
-    local content = rex.call("session.list_blocks", { session_id = session.session_id }) or { blocks = {} }
-    for _, candidate in ipairs(content.blocks) do
+    local blocks, problem = blocks_in(session.session_id)
+    err = err or problem
+    for _, candidate in ipairs(blocks or {}) do
       if candidate.block_id == self.id then
         return rex.session.new_window {
           session_id = session.session_id,
@@ -112,7 +124,7 @@ function shared.open_tab(self, block, label)
       end
     end
   end
-  return nil, "this block is in no session"
+  return nil, err or "this block is in no session"
 end
 
 return shared
