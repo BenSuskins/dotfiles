@@ -48,10 +48,24 @@ in
         category = "repos",
         flavor = "com.bensuskins.dotfiles.review",
       }
+
+      -- Trial: a Claude Code coordinator with its background sessions.
+      local claude = { "claude" }
+      rex.plugin {
+        name = "com.bensuskins.threads",
+        module = "threads",
+        settings = { command = claude, path = "${config.home.homeDirectory}/.local/bin:/opt/homebrew/bin" },
+      }
+      dofile("${../../programs/rex/claude_threads.lua}").register {
+        command = claude,
+        instructions = "${../../programs/rex/coordinator.md}",
+        shortcut = "cmd+alt+t",
+      }
     end
   '';
   # Rex loads block modules from the directory that holds init.lua.
   ".config/rex/pull_requests.lua".source = ../../programs/rex/blocks/pull_requests.lua;
+  ".config/rex/threads.lua".source = ../../programs/rex/blocks/threads.lua;
 
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;
