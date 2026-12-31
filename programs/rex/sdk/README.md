@@ -18,4 +18,8 @@ import "github.com/BenSuskins/dotfiles/programs/rex/sdk"
 err := sdk.Run(ctx, "My links", source, actions)
 ```
 
+For a Rex custom block, use `sdk.Cache` to keep the last list and
+`sdk.WriteJSON` to print lists and details. [rex_list.lua](../blocks/rex_list.lua)
+draws them.
+
 Follow the [plugin guide](../AGENTS.md) to package and register a plugin.

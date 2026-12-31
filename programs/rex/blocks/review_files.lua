@@ -5,9 +5,8 @@
 -- Nothing reaches GitHub until the reviewer confirms in the send panel.
 
 local look = require("rex_look")
-local shared = require("rex_prs_shared")
-local style, run, fetch, fit = shared.style, shared.run, shared.fetch, shared.fit
-local open_command = rex.settings.open_command or { "/usr/bin/open" }
+local kit = require("rex_kit")
+local style, fetch, fit, say = look.style, kit.fetch, look.fit, kit.say
 -- The login shell finds Neovim and its language servers.
 local editor_command = rex.settings.editor_command or { "/bin/zsh", "-lic", 'exec nvim "$@"', "nvim" }
 
@@ -232,10 +231,6 @@ local function rebuild(self)
 end
 
 -- Loading and saving ---------------------------------------------------------
-
-local function say(self, text, text_style)
-  self.cache.feedback = { text = text, style = text_style or style.positive }
-end
 
 local function encode_progress(progress)
   return rex.json.encode {
@@ -557,15 +552,10 @@ local function open_editor(self)
       return say(self, "Could not open Neovim: " .. err, style.negative)
     end
     self:after(0, function()
-      local argv = {}
-      for _, part in ipairs(editor_command) do
-        argv[#argv + 1] = part
-      end
-      argv[#argv + 1] = "+" .. number
-      argv[#argv + 1] = result.directory .. "/" .. file.path
-      local opened, problem = shared.open_tab(self, {
+      local place = { "+" .. number, result.directory .. "/" .. file.path }
+      local opened, problem = kit.open_tab(self, {
         flavor = "com.superlogical.terminal.shell",
-        options = { command = argv, shell = "none", cwd = result.directory },
+        options = { command = kit.argv(editor_command, place), shell = "none", cwd = result.directory },
       }, file.path:match("[^/]+$"))
       if opened then
         cache.feedback = nil
@@ -578,13 +568,8 @@ local function open_editor(self)
 end
 
 local function open_browser(self)
-  local url = self.cache.review and self.cache.review.url
-  if url and url:match("^https://github%.com/") then
-    run(self, open_command, { url .. "/files" }, function(_, err)
-      if err then
-        say(self, "Could not open the browser: " .. err, style.negative)
-      end
-    end)
+  if self.cache.review then
+    kit.open_url(self, self.cache.review.url .. "/files")
   end
 end
 

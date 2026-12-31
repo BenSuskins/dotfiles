@@ -17,7 +17,7 @@ func main() {
 	if err == nil && reviewKinds[request.kind] {
 		err = writeReview(context.Background(), os.Stdin, os.Stdout, pullrequests.NewGitHub(view), request)
 	} else if err == nil && request.kind != "" {
-		err = writeJSON(context.Background(), os.Stdout, pullrequests.NewGitHub(view), request)
+		err = sdk.WriteJSON(context.Background(), os.Stdout, pullrequests.NewGitHub(view), request.kind, request.url)
 	} else if err == nil {
 		err = sdk.Run(context.Background(), title, pullrequests.NewGitHub(view), macoslinks.Actions{})
 	}

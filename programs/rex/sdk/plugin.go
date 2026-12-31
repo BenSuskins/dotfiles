@@ -1,4 +1,5 @@
-// Package sdk provides the shared Bubble Tea dashboard for Rex plugins.
+// Package sdk provides the data layer for Rex blocks, and the Bubble Tea
+// dashboard for the plugins that run in a terminal.
 package sdk
 
 import (
@@ -73,7 +74,25 @@ type Section struct {
 	Text    string
 	Format  ContentFormat // Format applies to Text.
 	Entries []DetailEntry // Rendered after Text in the given order.
+	Layout  Layout        // How a block draws the section. The dashboard ignores it.
 }
+
+// Layout tells a Rex block what a section holds.
+type Layout string
+
+const (
+	// Entries is the zero value: one row per entry, with its state.
+	Entries Layout = ""
+	// Overview entries without text repeat the item's badges, so blocks skip them.
+	Overview Layout = "overview"
+	// Checks have one state per entry. Blocks count the positive ones.
+	Checks Layout = "checks"
+	// Paths have one file path per line of text.
+	Paths Layout = "paths"
+	// Discussion holds messages. An entry without text or badge ends each one,
+	// and the first entry of a message is its author.
+	Discussion Layout = "discussion"
+)
 
 // DetailEntry displays an optional state before its content.
 type DetailEntry struct {

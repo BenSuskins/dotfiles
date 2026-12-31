@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,11 +11,6 @@ import (
 
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
-
-type snapshot struct {
-	Scope string
-	List  sdk.List
-}
 
 // NewGitHub uses a private, best-effort snapshot in the user cache directory.
 func NewGitHub(view View) GitHub {
@@ -31,7 +25,7 @@ func NewGitHub(view View) GitHub {
 		default:
 			return source
 		}
-		source.cachePath = filepath.Join(directory, "repos", name)
+		source.cache = sdk.Cache{Path: filepath.Join(directory, "repos", name)}
 	}
 	return source
 }
@@ -41,7 +35,7 @@ func (source GitHub) PrepareList(ctx context.Context) sdk.ListRefresh {
 	defer cancel()
 	localToken := authToken(localContext, "--no-refresh")
 	scope := credentialScope(localToken)
-	saved := source.readSnapshot(scope)
+	saved := source.cache.Read(scope)
 	return sdk.ListRefresh{
 		Scope: scope,
 		Saved: saved,
@@ -73,7 +67,7 @@ func (source GitHub) refresh(ctx context.Context, localToken string) (sdk.List, 
 	}
 	if complete {
 		list.UpdatedAt = time.Now()
-		source.writeSnapshot(scope, list)
+		source.cache.Write(scope, list)
 	}
 	return list, scope, nil
 }
@@ -93,39 +87,4 @@ func credentialScope(token string) string {
 	}
 	digest := sha256.Sum256([]byte("github.com\x00" + token))
 	return hex.EncodeToString(digest[:])
-}
-
-func (source GitHub) readSnapshot(scope string) *sdk.List {
-	if source.cachePath == "" || scope == "" {
-		return nil
-	}
-	contents, err := os.ReadFile(source.cachePath)
-	if err != nil {
-		return nil
-	}
-	var saved snapshot
-	if err := json.Unmarshal(contents, &saved); err != nil || saved.Scope != scope || saved.List.UpdatedAt.IsZero() {
-		return nil
-	}
-	return &saved.List
-}
-
-func (source GitHub) writeSnapshot(scope string, list sdk.List) {
-	if source.cachePath == "" || scope == "" {
-		return
-	}
-	directory := filepath.Dir(source.cachePath)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return
-	}
-	file, err := os.CreateTemp(directory, ".pull-requests-*")
-	if err != nil {
-		return
-	}
-	defer os.Remove(file.Name())
-	encodeError := json.NewEncoder(file).Encode(snapshot{Scope: scope, List: list})
-	closeError := file.Close()
-	if encodeError == nil && closeError == nil {
-		_ = os.Rename(file.Name(), source.cachePath)
-	}
 }

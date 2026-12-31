@@ -1,4 +1,4 @@
-package main
+package sdk
 
 import (
 	"context"
@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"time"
-
-	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
-// The JSON types are the contract with the Lua block in ../../blocks.
+// The JSON types are the contract with ../blocks/rex_kit.lua.
 
 type badgeJSON struct {
 	Label string `json:"label"`
@@ -39,17 +37,22 @@ type entryJSON struct {
 
 type sectionJSON struct {
 	Title   string      `json:"title"`
+	Layout  Layout      `json:"layout"`
 	Entries []entryJSON `json:"entries"`
 }
 
-// writeJSON prints one result for a Rex block and exits, unlike the dashboard.
-func writeJSON(ctx context.Context, output io.Writer, source sdk.CachedSource, request jsonRequest) error {
+// WriteJSON prints one result for a Rex block. The kinds are:
+//
+//   - saved: the list from the last run, which is empty if there is none
+//   - list: the live list
+//   - details: the sections of the item with this URL
+func WriteJSON(ctx context.Context, output io.Writer, source CachedSource, kind, url string) error {
 	var result any
-	switch request.kind {
+	switch kind {
 	case "saved":
 		saved := source.PrepareList(ctx).Saved
 		if saved == nil {
-			saved = &sdk.List{}
+			saved = &List{}
 		}
 		result = encodeList(*saved)
 	case "list":
@@ -59,28 +62,28 @@ func writeJSON(ctx context.Context, output io.Writer, source sdk.CachedSource, r
 		}
 		result = encodeList(list)
 	case "details":
-		if request.url == "" {
+		if url == "" {
 			return errors.New("--json=details needs --url")
 		}
-		sections, err := source.Details(ctx, sdk.Item{URL: request.url})
+		sections, err := source.Details(ctx, Item{URL: url})
 		if err != nil {
 			return err
 		}
 		result = encodeSections(sections)
 	default:
-		return fmt.Errorf("unknown JSON output %q; want saved, list or details", request.kind)
+		return fmt.Errorf("unknown JSON output %q; want saved, list or details", kind)
 	}
 	return json.NewEncoder(output).Encode(result)
 }
 
-func encodeList(list sdk.List) listJSON {
+func encodeList(list List) listJSON {
 	encoded := listJSON{Items: []itemJSON{}, Summary: list.Summary, Notice: list.Notice}
 	if !list.UpdatedAt.IsZero() {
 		encoded.UpdatedAt = list.UpdatedAt.Local().Format(time.DateTime)
 	}
 	for _, item := range list.Items {
 		badges := []badgeJSON{}
-		for _, badge := range append(append([]sdk.Badge(nil), item.Statuses...), item.Badge) {
+		for _, badge := range append(append([]Badge(nil), item.Statuses...), item.Badge) {
 			if badge.Label != "" {
 				badges = append(badges, encodeBadge(badge))
 			}
@@ -90,7 +93,7 @@ func encodeList(list sdk.List) listJSON {
 	return encoded
 }
 
-func encodeSections(sections []sdk.Section) []sectionJSON {
+func encodeSections(sections []Section) []sectionJSON {
 	encoded := []sectionJSON{}
 	for _, section := range sections {
 		entries := []entryJSON{}
@@ -105,28 +108,28 @@ func encodeSections(sections []sdk.Section) []sectionJSON {
 			}
 			entries = append(entries, item)
 		}
-		encoded = append(encoded, sectionJSON{Title: section.Title, Entries: entries})
+		encoded = append(encoded, sectionJSON{Title: section.Title, Layout: section.Layout, Entries: entries})
 	}
 	return encoded
 }
 
-func plainText(text string, format sdk.ContentFormat) string {
-	if format == sdk.Markdown {
-		return sdk.PlainMarkdown(text)
+func plainText(text string, format ContentFormat) string {
+	if format == Markdown {
+		return PlainMarkdown(text)
 	}
 	return text
 }
 
-func encodeBadge(badge sdk.Badge) badgeJSON {
+func encodeBadge(badge Badge) badgeJSON {
 	tone := "neutral"
 	switch badge.Tone {
-	case sdk.Positive:
+	case Positive:
 		tone = "positive"
-	case sdk.Warning:
+	case Warning:
 		tone = "warning"
-	case sdk.Negative:
+	case Negative:
 		tone = "negative"
-	case sdk.Informational:
+	case Informational:
 		tone = "info"
 	}
 	return badgeJSON{Label: badge.Label, Tone: tone}

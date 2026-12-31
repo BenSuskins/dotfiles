@@ -1,0 +1,180 @@
+-- What every block needs besides its look: commands, sessions and feedback.
+-- rex_look.lua holds the look, and rex_list.lua a whole block with a list.
+
+local look = require("rex_look")
+local kit = {}
+
+-- The argv of the program that supplies the data, from the rex.plugin entry.
+local command = assert(rex.settings.command, "set settings.command to the argv of the data program")
+local open_command = rex.settings.open_command or { "/usr/bin/open" }
+
+-- Shows a line in the footer until the next key.
+function kit.say(self, text, text_style)
+  self.cache.feedback = { text = text, style = text_style or look.style.positive }
+end
+
+function kit.fail(self, text, err)
+  kit.say(self, text .. ": " .. tostring(err), look.style.negative)
+end
+
+function kit.argv(base, arguments)
+  local argv = {}
+  for _, list in ipairs { base, arguments } do
+    for _, part in ipairs(list) do
+      argv[#argv + 1] = part
+    end
+  end
+  return argv
+end
+
+-- Commands run in a module-level timer, not in block callbacks. A callback that
+-- waits in rex.exec holds up every key and redraw of its block, and Rex stops
+-- rex.exec.start commands as soon as the callback returns. Module timers run
+-- one at a time, so a single pump runs all the commands side by side. It exits
+-- when none are left.
+local waiting, pumping = {}, false
+
+local function finish(job, output, err)
+  local ok, problem = pcall(job.done, output, err)
+  if not ok then
+    rex.log("error", "command callback failed: " .. tostring(problem))
+  end
+  job.block:redraw()
+end
+
+-- Do not wrap this in pcall. Before 1.1.0-preview.4, rex.sleep cannot pause
+-- inside one.
+local function pump()
+  local running = {}
+  while #waiting > 0 or #running > 0 do
+    while #waiting > 0 do
+      local job = table.remove(waiting, 1)
+      local handle, err = rex.exec.start(job.argv, { timeout = job.options.timeout or 60, stdin = job.options.input })
+      if handle then
+        job.handle = handle
+        running[#running + 1] = job
+      else
+        finish(job, nil, tostring(err))
+      end
+    end
+    for index = #running, 1, -1 do
+      local job = running[index]
+      if job.block.cache.closed and not job.options.keep then
+        job.handle:kill()
+        table.remove(running, index)
+      elseif not job.handle:running() then
+        table.remove(running, index)
+        local result, err = job.handle:wait()
+        if not result then
+          finish(job, nil, tostring(err))
+        elseif result.timed_out then
+          finish(job, nil, "timed out")
+        elseif not result.ok then
+          finish(job, nil, result.stderr:match("[^\r\n]+") or ("exit status " .. tostring(result.code)))
+        else
+          finish(job, result.stdout)
+        end
+      end
+    end
+    rex.sleep(0.05)
+  end
+  pumping = false
+end
+
+-- Runs a command beside the block and calls done(output) or done(nil, error).
+-- The block must set self.cache.closed when it closes. options.input is sent to
+-- the command, options.timeout replaces 60 seconds, and options.keep lets the
+-- command finish after its block closes.
+function kit.run(self, argv, done, options)
+  waiting[#waiting + 1] = { block = self, argv = argv, done = done, options = options or {} }
+  if not pumping then
+    pumping = true
+    rex.after(0, pump)
+  end
+end
+
+-- Runs the data program with these arguments and calls done(value) with the
+-- JSON that it prints, or done(nil, error).
+function kit.fetch(self, arguments, done, options)
+  kit.run(self, kit.argv(command, arguments), function(output, err)
+    if not output then
+      return done(nil, err)
+    end
+    local ok, value = pcall(rex.json.decode, output)
+    if ok and type(value) == "table" then
+      done(value)
+    else
+      done(nil, command[1]:match("[^/]+$") .. " returned invalid JSON")
+    end
+  end, options)
+end
+
+function kit.open_url(self, url)
+  if not url:match("^https://") then
+    return
+  end
+  kit.say(self, "Opening in browser")
+  kit.run(self, kit.argv(open_command, { url }), function(_, err)
+    if err then
+      kit.fail(self, "Could not open link", err)
+    else
+      kit.say(self, "Opened in browser")
+    end
+  end)
+end
+
+-- Calls work(session_id, blocks) for the session that holds this block, and
+-- returns its results. A block can move between sessions, so this looks each
+-- time. It waits for the server, so use it from a key or self:after, never from
+-- a done callback, and never inside a pcall.
+function kit.with_session(self, work)
+  local listing, err = rex.call("session.list", {})
+  for _, session in ipairs(listing and listing.sessions or {}) do
+    local target = { session_id = session.session_id }
+    local open, problem = rex.call("session.list_blocks", target)
+    -- Before 1.1.0-preview.4, only an attached client may use a session. It
+    -- detaches after, or it would control the size of the panes it opened.
+    local attached = not open and rex.call("session.attach", target)
+    if attached then
+      open, problem = rex.call("session.list_blocks", target)
+    end
+    local found, result = false, nil
+    for _, block in ipairs(open and open.blocks or {}) do
+      found = found or block.block_id == self.id
+    end
+    if found then
+      result, problem = work(session.session_id, open.blocks)
+    end
+    if attached then
+      rex.call("session.detach", target)
+    end
+    if found then
+      return result, problem
+    end
+    err = err or problem
+  end
+  return nil, err or "this block is in no session"
+end
+
+-- Opens a block in a new tab beside this one. With a label, it goes to the tab
+-- that already has this label instead. See kit.with_session for where to use it.
+function kit.open_tab(self, block, title, label)
+  return kit.with_session(self, function(session_id, blocks)
+    for _, open in ipairs(blocks) do
+      if label and open.label == label and open.placement ~= "detached" then
+        return rex.call("session.focus_block", { session_id = session_id, block_id = open.block_id })
+      end
+    end
+    local window, err = rex.session.new_window {
+      session_id = session_id,
+      window_label = look.fit(title, 60),
+      layout = rex.layout.block(block),
+    }
+    if not window or not label then
+      return window, err
+    end
+    return rex.session.set_block_label { session_id = session_id, block_id = window.block_ids[1], label = label }
+  end)
+end
+
+return kit
