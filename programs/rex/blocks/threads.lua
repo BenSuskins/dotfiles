@@ -17,6 +17,8 @@ local groups = {
 }
 -- The states that `claude agents --json` documents.
 local group_of_state = { blocked = 1, failed = 2, working = 3, done = 4, stopped = 5 }
+-- On the board, work moves from left to right.
+local columns = { 2, 3, 1, 4, 5, 6 }
 local waiting_labels = {
   ["permission prompt"] = "approval",
   ["sandbox request"] = "approval",
@@ -52,6 +54,11 @@ list.block {
   group = function(thread) return group_of_state[thread.state] or 6 end,
   id = function(thread) return thread.id end,
   every = 3,
+
+  column = function(thread)
+    local position = group_of_state[thread.state] or 6
+    return { label = groups[position].label, order = columns[position], style = groups[position].style }
+  end,
 
   row = function(thread)
     return {

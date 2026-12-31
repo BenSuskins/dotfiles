@@ -56,7 +56,7 @@ func TestArrangeIssues(t *testing.T) {
 	]`)}
 	want := []string{
 		"overdue|needs|overdue", "today|needs|due today", "urgent|next|", "low|next|",
-		"started|progress|", "blocked|blocked|by E-8", "unblocked|progress|",
+		"started|progress|", "next cycle||", "blocked|blocked|blocked by E-8", "unblocked|progress|",
 	}
 	if got := shown(arrange(found, now)); !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
@@ -95,14 +95,31 @@ func TestArrangeJoinsPullRequests(t *testing.T) {
 	}
 }
 
-func TestThreadItems(t *testing.T) {
-	items, err := threadItems([]byte(`[
-		{"id":"a","name":"Ask","kind":"background","state":"blocked","waitingFor":"input needed","cwd":"/src/shop/.claude/worktrees/x"},
-		{"id":"b","kind":"background","state":"working"},
+func TestThreads(t *testing.T) {
+	threads, err := parseThreads([]byte(`[
+		{"id":"old","name":"E-1 Fix","kind":"background","state":"done","startedAt":1},
+		{"id":"a","name":"E-1 Fix again","kind":"background","state":"blocked","waitingFor":"input needed","cwd":"/src/shop/.claude/worktrees/x","startedAt":2},
+		{"id":"b","name":"E-12 Other","kind":"background","state":"working","startedAt":3},
 		{"id":"c","kind":"interactive","state":"blocked"}
 	]`))
-	if err != nil || len(items) != 1 || items[0].Data["alert"] != "question" || items[0].Subtitle != "Claude · shop" {
-		t.Fatalf("threadItems() = %+v, %v", items, err)
+	if err != nil || len(threads) != 3 {
+		t.Fatalf("parseThreads() = %+v, %v", threads, err)
+	}
+	waiting := threadItems(threads)
+	if len(waiting) != 1 || waiting[0].Data["alert"] != "question" || waiting[0].Subtitle != "Claude · shop" {
+		t.Errorf("threadItems() = %+v", waiting)
+	}
+	items := arrange(inputs{threads: threads, issues: issues(t, `[
+		{"identifier":"E-1","state":{"name":"Doing","type":"started","position":2}},
+		{"identifier":"E-2","state":{"name":"Done","type":"completed"},"dueDate":"2026-12-01"}
+	]`)}, now)
+	done, issue := items[1], items[2] // The earliest due date comes first.
+	if issue.Data["agent"] != "a" || issue.Subtitle != "E-1 · Doing · agent waiting" || issue.Data["column"] != "Doing" {
+		t.Errorf("issue with an agent = %+v", issue)
+	}
+	// Finished work is only on the board, after work in progress.
+	if done.Data["group"] != "" || done.Data["alert"] != "" || done.Data["column_order"] <= issue.Data["column_order"] {
+		t.Errorf("completed issue = %+v", done)
 	}
 }
 

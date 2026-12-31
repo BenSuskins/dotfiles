@@ -71,8 +71,8 @@ func TestIdentifierOf(t *testing.T) {
 		"https://github.com/team/service/pull/42":        "",
 		"http://linear.app/acme/issue/ENG-12":            "",
 	} {
-		if got, _ := identifierOf(link); got != want {
-			t.Errorf("identifierOf(%q) = %q, want %q", link, got, want)
+		if got, _ := IdentifierOf(link); got != want {
+			t.Errorf("IdentifierOf(%q) = %q, want %q", link, got, want)
 		}
 	}
 }

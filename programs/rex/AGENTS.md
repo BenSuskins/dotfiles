@@ -99,5 +99,17 @@ shows the other sources and says that the key is missing. To add one:
    the key at the prompt. This keeps it in the macOS keychain, out of this
    repository and the shell history.
 
+`v` switches between the list and a board with the workflow states as columns.
+The board also has issues of future cycles and those completed in the last seven
+days. The threads block has the same key. A list block gets a board when it
+sets `column`; see [blocks/rex_board.lua](blocks/rex_board.lua).
+
+`a` starts work on an issue. It asks for a repository in `~/workspace` and
+remembers the last one for each Linear team. Enter runs `claude --bg` there with
+the ticket, its links and its comments. Tab gives the ticket to the coordinator
+of that repository instead. An issue finds its agent by the identifier in the
+session's name, so keep it there. Claude Code must trust the folder first, which
+it asks when you run `claude` there once.
+
 `LINEAR_API_KEY` replaces the keychain if it is set. The last list, with issue
-titles, is saved in `~/Library/Caches/repos/today-v1.json`, readable only by you.
+titles, is saved in `~/Library/Caches/repos/today-v2.json`, readable only by you.

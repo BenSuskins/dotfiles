@@ -87,8 +87,9 @@ in
         name = "com.bensuskins.today",
         module = "today",
         settings = {
-          command = { "${rexPrs}/bin/rex-today", "--claude=" .. claude[1] },
+          command = { "${rexPrs}/bin/rex-today", "--claude=" .. claude[1], "--workspace=${config.home.homeDirectory}/workspace" },
           claude = claude,
+          coordinator = "${../../programs/rex/coordinator.md}",
         },
       }
       plugins.register {

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,15 +34,18 @@ const (
 // Source combines the three. A source that fails leaves a notice, so the others
 // still show.
 type Source struct {
-	Claude string // The Claude Code program. Empty leaves threads out.
-	cache  sdk.Cache
+	Claude    string // The Claude Code program. Empty leaves threads out.
+	Workspace string // The folder that holds the repositories, for Start.
+	cache     sdk.Cache
+	folders   string // The file that remembers the last folder of each team.
 }
 
 // New keeps the last complete list in the user cache directory.
-func New(claude string) Source {
-	source := Source{Claude: claude}
+func New(claude, workspace string) Source {
+	source := Source{Claude: claude, Workspace: workspace}
 	if directory, err := os.UserCacheDir(); err == nil {
-		source.cache = sdk.Cache{Path: filepath.Join(directory, "repos", "today-v1.json")}
+		source.cache = sdk.Cache{Path: filepath.Join(directory, "repos", "today-v2.json")}
+		source.folders = filepath.Join(directory, "repos", "today-folders-v1.json")
 	}
 	return source
 }
@@ -71,7 +75,7 @@ func (source Source) PrepareList(ctx context.Context) sdk.ListRefresh {
 			group.Go(func() { found.issues, more, failures[0] = linear.Client{Key: key}.Issues(ctx, now) })
 			group.Go(func() { found.mine, mineScope, failures[1] = loadPulls(ctx, mine) })
 			group.Go(func() { found.reviews, _, failures[2] = loadPulls(ctx, reviews) })
-			group.Go(func() { found.threads, failures[3] = waitingThreads(ctx, source.Claude) })
+			group.Go(func() { found.threads, failures[3] = loadThreads(ctx, source.Claude) })
 			group.Wait()
 
 			list := sdk.List{Items: arrange(found, now), UpdatedAt: now}
@@ -131,13 +135,13 @@ func scopeOf(linearKey, githubScope string) string {
 type inputs struct {
 	issues        []linear.Issue
 	mine, reviews []sdk.Item
-	threads       []sdk.Item
+	threads       []thread
 }
 
 // arrange chooses what to show, in which group, and why. An issue and its open
 // pull request are one item.
 func arrange(found inputs, now time.Time) []sdk.Item {
-	items := slices.Clone(found.threads)
+	items := threadItems(found.threads)
 	linked := make(map[string]bool)
 	issues := slices.Clone(found.issues)
 	slices.SortStableFunc(issues, func(a, b linear.Issue) int {
@@ -148,9 +152,7 @@ func arrange(found inputs, now time.Time) []sdk.Item {
 		if pull != nil {
 			linked[pull.URL] = true
 		}
-		if item, ok := issueItem(issue, pull, now); ok {
-			items = append(items, item)
-		}
+		items = append(items, issueItem(issue, pull, threadOf(issue, found.threads), now))
 	}
 	for _, pull := range found.mine {
 		if alert, tone := pullAlert(pull); alert != "" && !linked[pull.URL] {
@@ -170,7 +172,9 @@ func arrange(found inputs, now time.Time) []sdk.Item {
 	return items
 }
 
-func issueItem(issue linear.Issue, pull *sdk.Item, now time.Time) (sdk.Item, bool) {
+// issueItem leaves the group empty for issues that only the board shows.
+func issueItem(issue linear.Issue, pull *sdk.Item, agent *thread, now time.Time) sdk.Item {
+	card := issue.Identifier
 	item := sdk.Item{Title: issue.Title, URL: issue.URL, Subtitle: issue.Identifier + " · " + issue.State.Name}
 	if issue.PriorityLabel != "" && issue.Priority > 0 {
 		tone := sdk.Neutral
@@ -190,36 +194,48 @@ func issueItem(issue linear.Issue, pull *sdk.Item, now time.Time) (sdk.Item, boo
 		}
 	}
 	if blockers := issue.Blockers(); len(blockers) > 0 && group != "" {
-		group, alert, tone = blocked, "by "+strings.Join(blockers, ", "), sdk.Warning
+		group, alert, tone = blocked, "blocked by "+strings.Join(blockers, ", "), sdk.Warning
 	}
 	today := now.Format(time.DateOnly)
-	if issue.DueDate != "" && issue.DueDate < today {
+	if issue.State.Type == "completed" {
+		alert, tone = "", sdk.Neutral
+	} else if issue.DueDate != "" && issue.DueDate < today {
 		group, alert, tone = needsYou, "overdue", sdk.Negative
 	} else if issue.DueDate == today {
 		group, alert, tone = needsYou, "due today", sdk.Warning
 	}
 	if pull != nil {
 		item.Subtitle += " · PR " + numberOf(*pull)
+		card += " · PR " + numberOf(*pull)
 		item.Statuses = append(item.Statuses, pull.Statuses...)
 		if problem, problemTone := pullAlert(*pull); problem != "" {
 			group, alert, tone = needsYou, problem, problemTone
 		}
 	}
-	if group == "" {
-		return sdk.Item{}, false
+	if agent != nil && agentStates[agent.State] != "" {
+		item.Subtitle += " · " + agentStates[agent.State]
+		card += " · " + agentStates[agent.State]
 	}
 	item = withData(item, group, "issue", alert, tone)
-	item.Data["branch"] = issue.BranchName
+	item.Data["branch"], item.Data["card"] = issue.BranchName, card
+	item.Data["column"] = issue.State.Name
+	item.Data["column_order"] = fmt.Sprintf("%d %012.4f", slices.Index(stateTypes, issue.State.Type), issue.State.Position)
+	if agent != nil && agent.live() {
+		item.Data["agent"], item.Data["agent_cwd"] = agent.ID, agent.CWD
+	}
 	if pull != nil {
 		item.Data["pull"], item.Data["pull_title"] = pull.URL, pull.Title
 	}
-	if due, err := time.Parse(time.DateOnly, issue.DueDate); err == nil && issue.DueDate != today {
+	if due, err := time.Parse(time.DateOnly, issue.DueDate); err == nil && issue.DueDate != today && issue.State.Type != "completed" {
 		item.Data["time"] = "due " + due.Format("Jan 2")
 	} else if group == upNext && issue.Priority > 0 {
 		item.Data["time"] = issue.PriorityLabel
 	}
-	return item, true
+	return item
 }
+
+// The order of the columns on the board.
+var stateTypes = []string{"triage", "backlog", "unstarted", "started", "completed"}
 
 // withData copies the item and adds what the block needs besides its text.
 func withData(item sdk.Item, group, kind, alert string, tone sdk.Tone) sdk.Item {
@@ -268,13 +284,18 @@ func pullOf(issue linear.Issue, pulls []sdk.Item) *sdk.Item {
 			}
 		}
 	}
-	mention := regexp.MustCompile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(issue.Identifier) + `($|[^a-z0-9])`)
+	mention := mentionOf(issue.Identifier)
 	for index := range pulls {
 		if mention.MatchString(pulls[index].Title) {
 			return &pulls[index]
 		}
 	}
 	return nil
+}
+
+// mentionOf matches ENG-1 in a title, but not in ENG-12.
+func mentionOf(identifier string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(identifier) + `($|[^a-z0-9])`)
 }
 
 func numberOf(pull sdk.Item) string {
@@ -317,18 +338,12 @@ func issueSections(details linear.Details) []sdk.Section {
 	}
 
 	discussion := sdk.Section{Title: "Discussion", Layout: sdk.Discussion}
-	comments := slices.Clone(details.Comments.Nodes)
-	slices.SortStableFunc(comments, func(a, b linear.Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	for _, comment := range comments {
-		name := "Integration"
-		if comment.User != nil {
-			name = comment.User.DisplayName
-		}
+	for _, comment := range details.SortedComments() {
 		if len(discussion.Entries) > 0 {
 			discussion.Entries = append(discussion.Entries, sdk.DetailEntry{}) // Ends a message.
 		}
 		discussion.Entries = append(discussion.Entries,
-			sdk.DetailEntry{Text: name + " · " + comment.CreatedAt.Local().Format("2006-01-02 15:04")},
+			sdk.DetailEntry{Text: comment.Author() + " · " + comment.CreatedAt.Local().Format("2006-01-02 15:04")},
 			sdk.DetailEntry{Text: cmp.Or(strings.TrimSpace(comment.Body), "No text."), Format: sdk.Markdown})
 	}
 	if len(discussion.Entries) == 0 {

@@ -46,6 +46,57 @@ local function browser(self, item)
   end
 end
 
+-- The brief ends up in a normal Claude Code session, which asks for permissions
+-- as usual.
+local function start_agent(self, item)
+  local data = item.data
+  if data.agent then
+    close_quick(self, kit.open_thread(self, rex.settings.claude, data.agent, item.title, data.agent_cwd))
+    return
+  elseif data.kind ~= "issue" then
+    kit.say(self, "Only Linear issues can start an agent", style.muted)
+    return
+  end
+  kit.say(self, "Looking for repositories…", style.muted)
+  kit.fetch(self, { "--json=folders", "--url=" .. item.url, "--pull=" .. (data.pull or "") }, function(folders, problem)
+    if not folders then
+      return kit.fail(self, "Could not list repositories", problem)
+    end
+    self.cache.feedback = nil
+    local options = {}
+    for index, folder in ipairs(folders) do
+      options[index] = { label = folder.name, value = folder }
+    end
+    list.pick(self, "Where should Claude work on " .. item.title .. "?", options, "start agent", "coordinator", function(folder, key)
+      local target = { "--url=" .. item.url, "--folder=" .. folder.path }
+      if key == "tab" then
+        kit.say(self, "Loading the ticket…", style.muted)
+        kit.fetch(self, kit.argv({ "--json=brief" }, target), function(work, err)
+          if not work then
+            return kit.fail(self, "Could not load the ticket", err)
+          end
+          self:after(0, function()
+            local settings = { claude = rex.settings.claude, instructions = rex.settings.coordinator }
+            kit.tell_coordinator(self, settings, folder.path,
+              "Plan this ticket and start the threads it needs. Put the ticket's identifier in each thread's name.\n\n" .. work.brief)
+            self:redraw()
+          end)
+        end)
+        return
+      end
+      kit.say(self, "Starting an agent in " .. folder.name .. "…", style.muted)
+      kit.fetch(self, kit.argv({ "--json=start" }, target), function(work, err)
+        if not work then
+          return kit.fail(self, "Could not start the agent", err)
+        end
+        -- The next refresh finds the session by its name.
+        data.agent, data.agent_cwd = work.id, folder.path
+        kit.say(self, "Agent started in " .. folder.name .. ". Press a to open it")
+      end, { timeout = 200, keep = true })
+    end)
+  end)
+end
+
 list.block {
   name = "com.bensuskins.today.list",
   title = "Today",
@@ -63,6 +114,14 @@ list.block {
   group = function(item) return position[item.data.group] end,
   id = function(item) return item.data.thread or item.url end,
   every = 60,
+
+  -- The board holds the Linear issues, in the workflow states of their teams.
+  column = function(item)
+    if item.data.column then
+      return { label = item.data.column, order = item.data.column_order }
+    end
+  end,
+
   saved = load("saved"),
   list = load("list"),
 
@@ -73,6 +132,7 @@ list.block {
     return {
       title = item.title,
       subtitle = is_pull and repository and repository .. " #" .. number or item.subtitle,
+      card = item.data.card,
       alert = item.data.alert,
       alert_style = style[item.data.tone],
       time = item.data.time or is_pull and item.subtitle:match("updated (.+)$") or nil,
@@ -107,11 +167,11 @@ list.block {
         end
       end,
     },
+    { key = "a", hint = "agent", help = "start a Claude agent on the issue, or open its agent", run = start_agent },
     { key = "p", hint = "PR files", help = "review the files of its pull request", run = review },
     { key = "o", help = "open it in the browser", run = browser },
     {
       key = "g",
-      hint = "copy branch",
       help = "copy the issue's Git branch name",
       run = function(self, item)
         if (item.data.branch or "") ~= "" then

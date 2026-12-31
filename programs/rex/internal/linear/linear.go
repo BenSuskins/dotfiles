@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,7 +48,7 @@ func FindKey(ctx context.Context) string {
 	return strings.TrimSpace(string(output))
 }
 
-// Issue is an open issue that is assigned to the person.
+// Issue is an issue that is assigned to the person.
 type Issue struct {
 	Identifier    string
 	Title         string
@@ -74,7 +75,10 @@ type Issue struct {
 
 // State is a workflow state. Teams choose the name, and Linear sets the type:
 // triage, backlog, unstarted, started, completed, canceled or duplicate.
-type State struct{ Name, Type string }
+type State struct {
+	Name, Type string
+	Position   float64 // The order among states of the same type.
+}
 
 // Attachment is a link on an issue, such as its pull request.
 type Attachment struct{ Title, URL string }
@@ -99,11 +103,12 @@ const issuesQuery = `query Today($after: String, $size: Int!, $today: TimelessDa
 		assignedIssues(first: $size, after: $after, filter: { or: [
 			{ state: { type: { in: ["started", "unstarted"] } } }
 			{ state: { type: { in: ["triage", "backlog"] } }, dueDate: { lte: $today } }
+			{ state: { type: { eq: "completed" } }, completedAt: { gte: "-P7D" } }
 		] }) {
 			pageInfo { hasNextPage endCursor }
 			nodes {
 				identifier title url branchName priority priorityLabel dueDate
-				state { name type }
+				state { name type position }
 				cycle { isFuture }
 				attachments(first: 10) { nodes { title url } }
 				inverseRelations(first: 10) { nodes { type issue { identifier state { name type } } } }
@@ -112,8 +117,8 @@ const issuesQuery = `query Today($after: String, $size: Int!, $today: TimelessDa
 	}
 }`
 
-// Issues returns the started and planned issues, and any other open issue that
-// is due by today. The second result is true if there are more.
+// Issues returns the started and planned issues, any other open issue that is
+// due by today, and what was completed in the last seven days. The second result is true if there are more.
 func (client Client) Issues(ctx context.Context, today time.Time) ([]Issue, bool, error) {
 	var issues []Issue
 	var after *string
@@ -145,6 +150,10 @@ func (client Client) Issues(ctx context.Context, today time.Time) ([]Issue, bool
 
 // Details is the text of an issue and what people said about it.
 type Details struct {
+	Identifier  string
+	Title       string
+	URL         string
+	BranchName  string
 	Description string
 	State       State
 	Project     *struct{ Name string }
@@ -162,9 +171,24 @@ type Comment struct {
 	User      *struct{ DisplayName string }
 }
 
+// Author returns the name of the person, or Integration.
+func (comment Comment) Author() string {
+	if comment.User == nil {
+		return "Integration"
+	}
+	return comment.User.DisplayName
+}
+
+// SortedComments returns the oldest comment first.
+func (details Details) SortedComments() []Comment {
+	comments := slices.Clone(details.Comments.Nodes)
+	slices.SortStableFunc(comments, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return comments
+}
+
 const detailsQuery = `query Details($id: String!) {
 	issue(id: $id) {
-		description
+		identifier title url branchName description
 		state { name type }
 		project { name }
 		attachments(first: 20) { nodes { title url } }
@@ -174,7 +198,7 @@ const detailsQuery = `query Details($id: String!) {
 
 // Details loads the issue with this Linear link.
 func (client Client) Details(ctx context.Context, link string) (Details, error) {
-	identifier, err := identifierOf(link)
+	identifier, err := IdentifierOf(link)
 	if err != nil {
 		return Details{}, err
 	}
@@ -185,12 +209,12 @@ func (client Client) Details(ctx context.Context, link string) (Details, error) 
 
 // IsIssue reports whether a link leads to a Linear issue.
 func IsIssue(link string) bool {
-	_, err := identifierOf(link)
+	_, err := IdentifierOf(link)
 	return err == nil
 }
 
-// identifierOf finds ENG-12 in https://linear.app/team/issue/ENG-12/fix-retry.
-func identifierOf(link string) (string, error) {
+// IdentifierOf finds ENG-12 in https://linear.app/team/issue/ENG-12/fix-retry.
+func IdentifierOf(link string) (string, error) {
 	address, err := url.Parse(link)
 	if err == nil && address.Scheme == "https" && address.Host == "linear.app" {
 		parts := strings.Split(strings.Trim(address.Path, "/"), "/")
