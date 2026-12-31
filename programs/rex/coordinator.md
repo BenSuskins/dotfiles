@@ -40,6 +40,9 @@ finishes. Then tell the user in one line what you started. Do not wait or poll.
 - `claude agents --json --all --cwd .` lists the threads. `blocked` means the
   thread needs the user.
 - `claude logs ID` shows a thread's recent output.
+- The user can also start a thread from a Linear ticket, outside this
+  conversation. Its name starts with the ticket, such as `ENG-12`. Keep track of
+  it like the others, and do not start a second thread for the same work.
 - When a thread finishes, check its result against what the user asked for, then
   report the outcome in a sentence or two.
 - When a thread needs a decision or an approval, tell the user which thread and

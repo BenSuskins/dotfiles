@@ -177,4 +177,99 @@ function kit.open_tab(self, block, title, label)
   end)
 end
 
+-- Opens the file review of a pull request in a tab.
+function kit.open_review(self, title, url)
+  local opened, err = kit.open_tab(self, {
+    flavor = "com.bensuskins.dotfiles.files",
+    options = { url = url },
+  }, "Review: " .. title)
+  if not opened then
+    kit.fail(self, "Could not open the review", err)
+  end
+  return opened
+end
+
+-- Opens a Claude Code background session in a tab. claude is the program's argv.
+function kit.open_thread(self, claude, id, name, cwd)
+  local opened, err = kit.open_tab(self, {
+    flavor = "com.superlogical.terminal.shell",
+    options = {
+      command = kit.argv(claude, { "attach", id }),
+      cwd = cwd,
+      interactive = true,
+    },
+  }, name, "thread " .. id)
+  if not opened then
+    kit.fail(self, "Could not open the thread", err)
+  end
+  return opened
+end
+
+-- Gives text to the coordinator of a folder. An open one gets it as a draft, so
+-- the text cannot answer a question that Claude is asking. Otherwise this opens
+-- one, with its threads beside it, that starts on the text. claude_threads.lua
+-- finds these blocks by the same labels. options holds claude and instructions.
+function kit.tell_coordinator(self, options, folder, text)
+  local name = folder:match("([^/]+)/*$") or folder
+  local result, err = kit.with_session(self, function(session_id, blocks)
+    for _, block in ipairs(blocks) do
+      if block.label == "coordinator " .. name and block.placement ~= "detached" then
+        local target = { session_id = session_id, block_id = block.block_id }
+        local sent, problem = rex.call("block.event", {
+          session_id = session_id,
+          block_id = block.block_id,
+          event = { type = "paste", payload = { text = text } },
+        })
+        if not sent then
+          return nil, problem
+        end
+        rex.call("session.focus_block", target)
+        return "draft"
+      end
+    end
+    local window, problem = rex.session.new_window {
+      session_id = session_id,
+      window_label = look.fit(name .. " threads", 60),
+      layout = rex.layout.block {
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          command = kit.argv(options.claude, {
+            "--name", "Coordinator: " .. name,
+            "--append-system-prompt-file", options.instructions,
+            text,
+          }),
+          cwd = folder,
+          interactive = true,
+        },
+      },
+    }
+    if not window then
+      return nil, problem
+    end
+    local coordinator = window.block_ids[1]
+    rex.session.set_block_label { session_id = session_id, block_id = coordinator, label = "coordinator " .. name }
+    local split = rex.session.new_split {
+      session_id = session_id,
+      anchor_id = coordinator,
+      direction = "horizontal",
+      side = "after",
+      ratio = 0.62,
+      focus = false,
+      layout = rex.layout.block { flavor = "com.bensuskins.threads.list", options = { cwd = folder } },
+    }
+    if split then
+      rex.session.set_block_label { session_id = session_id, block_id = split.block_ids[1], label = "threads " .. name }
+    end
+    return "started"
+  end)
+  if not result then
+    kit.fail(self, "Could not reach the coordinator", err)
+  elseif result == "draft" then
+    kit.say(self, "Pasted into the coordinator. Press enter there to send it")
+  else
+    kit.say(self, "Started a coordinator on it")
+  end
+  return result
+end
+
 return kit

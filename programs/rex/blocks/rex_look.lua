@@ -95,10 +95,13 @@ function look.path(frame, x, y, path, room, quiet)
 end
 
 -- One row of a rounded card. part is "top" with a title, "middle" with a line
--- of text, or "bottom". A bright card waits for the person.
+-- of text, or "bottom". A bright card waits for the person, or is selected.
+-- Without a title, the top is a plain edge.
 function look.card(frame, x, y, width, part, text, bright)
   local edge = bright and style.accent or style.faint
-  if part == "top" then
+  if part == "top" and not text then
+    frame:print(x, y, edge("╭" .. ("─"):rep(math.max(0, width - 2)) .. "╮"))
+  elseif part == "top" then
     local title = look.fit(text, width - 6)
     local line = ("─"):rep(math.max(0, width - rex.text.width(title) - 5))
     frame:print(x, y, edge("╭─ "), bright and style.accent(title) or style.heading(title), edge(" " .. line .. "╮"))

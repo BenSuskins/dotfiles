@@ -32,6 +32,8 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   your own pull requests (`cmd+alt+g`) and the review list (`cmd+alt+r`).
 - [blocks/review_files.lua](blocks/review_files.lua) draws every changed file of
   one pull request, and sends the review.
+- [blocks/today.lua](blocks/today.lua) declares the Today list (`cmd+alt+l`),
+  with data from `rex-today`. See [Today](#today-trial).
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, cards, key hints
   and other parts that give every block the same look. Use it for new blocks.
 - [review_palette.lua](review_palette.lua) adds the command palette actions. It
@@ -43,7 +45,7 @@ Go loads, caches and changes the data. Lua says what a row holds.
 
 1. Implement `sdk.CachedSource`, keep the last list with `sdk.Cache`, and print
    it with `sdk.WriteJSON`. Set `Layout` on a section to draw it as checks,
-   paths or a discussion.
+   paths or a discussion. `Data` on an item carries any other fields to Lua.
 2. Declare the block with `list.block` from
    [blocks/rex_list.lua](blocks/rex_list.lua). The top of that file lists its
    fields. It handles groups, keys, mouse, refresh, details, errors and help.
@@ -80,3 +82,39 @@ which lists the project's background sessions from `claude agents --json`.
 - Do not read `~/.claude/jobs`. Claude Code documents it as unstable.
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors and drawing shared
   by the blocks. Use it instead of adding styles to a block.
+
+## Today (trial)
+
+`cmd+alt+l` lists what needs you, from your assigned Linear issues, your pull
+requests and reviews, and the Claude threads that wait for you.
+[internal/today](internal/today/today.go) decides what shows, in which group,
+and why. An issue and its open pull request share a row, found by the link in
+Linear or by the issue's identifier in the pull request's title.
+
+The only thing that the block changes in Linear is the status of an issue. The key
+needs read and write access for that, and read access for the rest. Without a
+key it shows the other sources and says that the key is missing. To add one:
+
+1. Create a personal API key in Linear under **Settings > Security & access**.
+2. Run `security add-generic-password -U -s rex-linear -a "$USER" -w` and paste
+   the key at the prompt. This keeps it in the macOS keychain, out of this
+   repository and the shell history.
+
+`v` switches between the list and a board with the workflow states as columns.
+The board also has issues of future cycles and those completed in the last seven
+days. The threads block has the same key. A list block gets a board when it
+sets `column`; see [blocks/rex_board.lua](blocks/rex_board.lua).
+
+`shift` with `←` or `→` moves a card to the next column, and `m` lists every
+status of the issue's team. The whole team sees the change. The card moves once
+Linear has accepted it.
+
+`a` starts work on an issue. It asks for a repository in `~/workspace` and
+remembers the last one for each Linear team. Enter runs `claude --bg` there with
+the ticket, its links and its comments. Tab gives the ticket to the coordinator
+of that repository instead. An issue finds its agent by the identifier in the
+session's name, so keep it there. Claude Code must trust the folder first, which
+it asks when you run `claude` there once.
+
+`LINEAR_API_KEY` replaces the keychain if it is set. The last list, with issue
+titles, is saved in `~/Library/Caches/repos/today-v2.json`, readable only by you.

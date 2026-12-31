@@ -19,10 +19,18 @@
 --   every                      optional, seconds between refreshes
 --   status(self, frame)        optional, draws the second line of the top
 --   progress(items)            optional, returns done, total and a label
---   actions                    each { key, also, hint, help, run(self, item) }
+--   column(item)               optional, returns { label, order, style } to let
+--                              "v" show the items as a board. Items that are in
+--                              no group appear on the board only
+--   actions                    each { key, also, hint, help, run(self, item) }.
+--                              label replaces the key in the help, and an
+--                              action without help is left out there
+--
+-- An action that changed an item calls list.changed(self) to show it.
 
 local look = require("rex_look")
 local kit = require("rex_kit")
+local board = require("rex_board")
 local style, fit = look.style, look.fit
 
 local list = {}
@@ -49,6 +57,20 @@ list.copy = {
     kit.say(self, "Copied title and link")
   end,
 }
+
+-- Asks the person to choose from options, each { label, detail, value }. done
+-- gets the value and the key: enter, or tab if tab names a second way.
+function list.pick(self, title, options, enter, tab, done)
+  self.cache.picker = {
+    title = title,
+    options = options,
+    filter = "",
+    selected = 1,
+    tab = tab,
+    hints = { { "enter", enter }, tab and { "tab", tab } or { "↑ ↓", "choose" }, { "type", "to filter" }, { "esc", "cancel" } },
+    done = done,
+  }
+end
 
 -- State ----------------------------------------------------------------------
 
@@ -80,7 +102,7 @@ local function select(spec, self, index)
   local item = selected_item(self)
   local id = item and spec.id(item)
   self.state.selected = id
-  if item and spec.details then
+  if item and spec.details and not cache.columns then
     self:after(details_delay, function()
       local current = selected_item(self)
       if current and spec.id(current) == id then
@@ -91,8 +113,27 @@ local function select(spec, self, index)
   end
 end
 
+local function set_board(spec, self, loaded)
+  local cache = self.cache
+  cache.loaded = loaded
+  cache.columns, cache.items = board.arrange(loaded.items, spec.column)
+  cache.group_of = {}
+  local index = 1
+  for position, item in ipairs(cache.items) do
+    cache.group_of[position] = spec.groups[spec.group(item)]
+    if spec.id(item) == self.state.selected then
+      index = position
+    end
+  end
+  select(spec, self, index)
+end
+
 local function set_list(spec, self, loaded)
   local cache = self.cache
+  cache.columns = nil
+  if spec.column and self.state.board then
+    return set_board(spec, self, loaded)
+  end
   local ordered, rows, group_of, row_of, index = {}, {}, {}, {}, 1
   for position, group in ipairs(spec.groups) do
     local first = true
@@ -130,7 +171,8 @@ local function set_list(spec, self, loaded)
   cache.scroll = scroll
 end
 
-local function refresh(spec, self)
+local refresh
+function refresh(spec, self)
   local cache = self.cache
   if cache.loading then
     return
@@ -138,6 +180,11 @@ local function refresh(spec, self)
   cache.loading = true
   spec.list(self, function(loaded, err)
     cache.loading, cache.error = false, err
+    if cache.changed then
+      -- This list may be older than the change, so load another.
+      cache.changed = false
+      return refresh(spec, self)
+    end
     if loaded then
       cache.fresh = true
       for _, entry in pairs(cache.details) do
@@ -146,6 +193,14 @@ local function refresh(spec, self)
       set_list(spec, self, loaded)
     end
   end)
+end
+
+-- Draws the items again after an action changed one, and then loads them.
+function list.changed(self)
+  local cache = self.cache
+  cache.changed = cache.loading
+  set_list(cache.spec, self, cache.loaded)
+  refresh(cache.spec, self)
 end
 
 -- Drawing --------------------------------------------------------------------
@@ -431,6 +486,9 @@ end
 
 local function draw_footer(spec, self, frame)
   local cache = self.cache
+  if cache.picker then
+    return look.hints(frame, 1, cache.picker.hints)
+  end
   if cache.helping then
     look.hints(frame, 1, { { "any key", "back" } })
   elseif cache.feedback then
@@ -442,7 +500,12 @@ local function draw_footer(spec, self, frame)
     for _, action in ipairs(spec.actions) do
       hints[#hints + 1] = action.hint and { action.key, action.hint }
     end
-    hints[#hints + 1] = spec.details and { "space", "scroll" } or { "r", "refresh" }
+    if spec.column then
+      hints[#hints + 1] = { "v", cache.columns and "list" or "board" }
+    end
+    if not cache.columns then
+      hints[#hints + 1] = spec.details and { "space", "scroll" } or { "r", "refresh" }
+    end
     hints[#hints + 1] = { "?", "all keys" }
     look.hints(frame, 1, hints)
   end
@@ -461,10 +524,14 @@ local function draw(spec, self, frame)
   draw_footer(spec, self, footer)
 
   cache.list_width, cache.list_height = frame.width, content.height
-  if cache.helping then
+  if cache.picker then
+    board.draw_picker(cache.picker, content)
+  elseif cache.helping then
     look.help(content, spec.help)
   elseif #cache.items == 0 then
     draw_empty(spec, self, content)
+  elseif cache.columns then
+    board.draw(self, content, spec.row)
   elseif not spec.details or content.height < 14 and frame.width < wide then
     -- There is no room for useful details, so the list gets the whole pane.
     draw_list(self, content)
@@ -496,7 +563,16 @@ local function build_keys(spec)
       self.cache.scroll = math.max(0, self.cache.scroll + direction * self.cache.page)
     end
   end
+  local function sideways(by)
+    return function(self)
+      if self.cache.columns then
+        select(spec, self, board.sideways(self.cache.columns, self.cache.selected, by))
+      end
+    end
+  end
   local keys = {
+    left = sideways(-1),
+    right = sideways(1),
     up = function(self) select(spec, self, self.cache.selected - 1) end,
     down = function(self) select(spec, self, self.cache.selected + 1) end,
     home = function(self) select(spec, self, 1) end,
@@ -510,9 +586,19 @@ local function build_keys(spec)
       end
     end,
   }
-  spec.help = { { "↑ ↓", "choose a " .. spec.noun } }
+  spec.help = { { "↑ ↓", "choose " .. (spec.noun:match("^[aeiou]") and "an " or "a ") .. spec.noun } }
   local function help(key, text)
     spec.help[#spec.help + 1] = { key, text }
+  end
+  if spec.column then
+    keys.v = function(self)
+      self.state.board = not self.state.board
+      if self.cache.loaded then
+        set_list(spec, self, self.cache.loaded)
+      end
+    end
+    help("v", "switch between the list and the board")
+    help("← →", "change the column on the board")
   end
   if spec.details then
     keys.space, keys.b = scroll(1), scroll(-1)
@@ -530,12 +616,15 @@ local function build_keys(spec)
     if action.also then
       keys[action.also] = run
     end
-    help(action.key, action.help)
+    if action.help then
+      help(action.label or action.key, action.help)
+    end
   end
   help()
   help("r", "refresh")
   help("q", "close")
   keys.k, keys.j = keys.up, keys.down
+  keys.h, keys.l = keys.left, keys.right
   keys.pagedown, keys.pageup = keys.space, keys.b
   keys["shift+/"] = keys["?"] -- Its name before 1.1.0-preview.4.
   return keys
@@ -543,10 +632,20 @@ end
 
 local function mouse(spec, self, event)
   local cache = self.cache
-  if cache.helping or #cache.items == 0 or not cache.list_first then
+  if cache.helping or cache.picker or #cache.items == 0 then
     return
   end
   local y = event.y - top_height
+  if cache.columns then
+    local index = event.kind == "press" and board.card_at(self, event.x, y)
+      or event.kind == "wheel" and board.below(cache.columns, cache.selected, event.dy > 0 and 1 or -1)
+    if index then
+      select(spec, self, index)
+    end
+    return
+  elseif not cache.list_first then
+    return
+  end
   local in_list = event.x <= cache.list_width and y <= cache.list_height
   if event.kind == "wheel" then
     local by = event.dy > 0 and 1 or -1
@@ -576,6 +675,7 @@ function list.block(spec)
     -- create also runs when Rex restores the block or reloads this file.
     create = function(self)
       local cache = self.cache
+      cache.spec = spec
       cache.items, cache.details = {}, {}
       cache.selected, cache.scroll, cache.page = 1, 0, 1
       open[self.id] = self
@@ -597,7 +697,10 @@ function list.block(spec)
 
     key = function(self, event)
       local cache = self.cache
-      if cache.helping then
+      if cache.picker then
+        cache.feedback = nil
+        board.picker_key(self, event.key)
+      elseif cache.helping then
         cache.helping = false
       elseif keys[event.key] then
         cache.feedback = nil
