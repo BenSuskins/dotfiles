@@ -63,11 +63,11 @@ in
       }
 
       -- Trial: a Claude Code coordinator with its background sessions.
-      local claude = { "claude" }
+      local claude = { "${lib.getExe pkgs.claude-code}" }
       rex.plugin {
         name = "com.bensuskins.threads",
         module = "threads",
-        settings = { command = claude, path = "${config.home.homeDirectory}/.local/bin:/opt/homebrew/bin" },
+        settings = { command = claude },
       }
       dofile("${../../programs/rex/claude_threads.lua}").register {
         command = claude,

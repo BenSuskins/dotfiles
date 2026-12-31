@@ -72,6 +72,9 @@ with pkgs;
   # Editor. Not programs.neovim: see modules/shared/neovim.nix.
   neovim
 
+  # Agents. Codex and OpenCode are in programs.nix.
+  claude-code
+
   # Utilities
   imagemagick # snacks.image renders pictures inline in Neovim
   maccy

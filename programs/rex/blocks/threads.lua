@@ -76,14 +76,7 @@ local function set_threads(self, sessions)
 end
 
 local function refresh(self)
-  -- Rex may start with a short PATH, so add the folders that can hold claude.
   local arguments = argv("agents", "--json", "--all")
-  if rex.settings.path then
-    table.insert(arguments, 1, 'PATH="$PATH:$0"; exec "$@"')
-    table.insert(arguments, 2, rex.settings.path)
-    table.insert(arguments, 1, "-c")
-    table.insert(arguments, 1, "/bin/sh")
-  end
   if self.options.cwd then
     arguments[#arguments + 1] = "--cwd"
     arguments[#arguments + 1] = self.options.cwd
