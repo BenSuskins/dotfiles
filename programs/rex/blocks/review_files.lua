@@ -4,6 +4,7 @@
 -- rex-prs loads the diff, keeps unsent comments on disk and sends the review.
 -- Nothing reaches GitHub until the reviewer confirms in the send panel.
 
+local look = require("rex_look")
 local shared = require("rex_prs_shared")
 local style, run, fetch, fit = shared.style, shared.run, shared.fetch, shared.fit
 local open_command = rex.settings.open_command or { "/usr/bin/open" }
@@ -677,18 +678,6 @@ local function draw_code(frame, y, line, from)
   return edits
 end
 
--- The folder is quiet and the name is bold.
-local function draw_path(frame, x, y, path, room, viewed)
-  local name = path:match("[^/]+$")
-  local folder = path:sub(1, #path - #name)
-  name = fit(name, room)
-  local rest = room - rex.text.width(name)
-  if rex.text.width(folder) > rest then
-    folder = rest > 4 and "…" .. rex.text.truncate_left(folder, rest - 1) or ""
-  end
-  return frame:print(x, y, style.muted(folder), viewed and style.muted(name) or style.heading(name))
-end
-
 local function counts_of(file)
   local parts = {}
   if file.additions > 0 then
@@ -708,28 +697,9 @@ local function draw_file_header(self, frame, y, file)
   local counts, width = counts_of(file)
   local room = frame.width - width - rex.text.width(state) - 9
   frame:print(3, y, style.faint(file.open and "▾" or "▸"))
-  draw_path(frame, 5, y, file.path, room, viewed)
+  look.path(frame, 5, y, file.path, room, viewed)
   counts[#counts + 1] = "  "
   frame:print_right(y, viewed and style.positive(state) or style.muted(state), "  ", unpack(counts))
-end
-
-local function draw_rule(frame, y)
-  frame:print(3, y, style.rule(("─"):rep(math.max(0, frame.width - 4))))
-end
-
-local function draw_card(frame, y, row)
-  local edge = row.entry.draft and style.accent or style.faint
-  local x, width = gutter + 1, row.width
-  if row.part == "top" then
-    local title = fit(row.text, width - 6)
-    local line = ("─"):rep(math.max(0, width - rex.text.width(title) - 5))
-    frame:print(x, y, edge("╭─ "), row.entry.draft and style.accent(title) or style.heading(title), edge(" " .. line .. "╮"))
-  elseif row.part == "bottom" then
-    frame:print(x, y, edge("╰" .. ("─"):rep(width - 2) .. "╯"))
-  else
-    frame:print(x, y, edge("│ "), fit(row.text, width - 4))
-    frame:print(x + width - 1, y, edge("│"))
-  end
 end
 
 local function draw_row(self, frame, y, row, is_cursor)
@@ -737,13 +707,13 @@ local function draw_row(self, frame, y, row, is_cursor)
   if row.type == "file" then
     draw_file_header(self, frame, y, self.cache.review.files[row.file])
   elseif row.type == "rule" then
-    draw_rule(frame, y)
+    look.rule(frame, y)
   elseif row.type == "hunk" then
     frame:print(6, y, style.faint(fit("⋯   " .. text_of(line), frame.width - 6)))
   elseif row.type == "note" then
     frame:print(gutter + 1, y, style.muted(fit(row.text, frame.width - gutter)))
   elseif row.type == "comment" then
-    draw_card(frame, y, row)
+    look.card(frame, gutter + 1, y, row.width, row.part, row.text, row.entry.draft)
   elseif row.type == "line" then
     if row.from == 0 then
       frame:print(3, y, (is_cursor and style.muted or style.faint)(("%4d"):format(line_place(line))))
@@ -788,7 +758,7 @@ local function draw_diff(self, frame)
   local first = cache.rows[cache.top]
   if first and first.type ~= "file" and first.type ~= "gap" then
     draw_file_header(self, header, 1, cache.review.files[first.file])
-    draw_rule(header, 2)
+    look.rule(header, 2)
   else
     body = frame -- The file's own header is in view.
   end
@@ -860,27 +830,8 @@ local function draw_files(self, frame)
         frame:print_right(y, waiting[file.path] and style.accent(count) or style.muted(count), "  ")
       end
       if is_selected then
-        frame:row(y):apply(style.cursor)
-        frame:print(1, y, style.accent("▌"))
+        look.select(frame, y)
       end
-    end
-  end
-end
-
-local function draw_help(frame)
-  frame:print(3, 1, style.heading("Keys"))
-  for index, entry in ipairs(help) do
-    if entry[1] and index + 2 <= frame.height then
-      frame:print(3, index + 2, style.accent(rex.text.pad(entry[1], 9)), fit(entry[2], frame.width - 12))
-    end
-  end
-end
-
-local function draw_hints(frame, y, hints)
-  local x = 3
-  for _, hint in ipairs(hints) do
-    if x + rex.text.width(hint[1] .. hint[2]) + 1 <= frame.width then
-      x = frame:print(x, y, style.heading(hint[1]), " ", style.muted(hint[2])) + 3
     end
   end
 end
@@ -891,13 +842,13 @@ local function draw_footer(self, frame)
     frame:print(3, 1, style.accent(fit(cache.prompt.title, frame.width - 3)))
     local _, field = frame:row(2):cut_left(2)
     field:field(cache.prompt.field)
-    draw_hints(frame, 3, { { "enter", cache.prompt.hint or "save" }, { "esc", "cancel" } })
+    look.hints(frame, 3, { { "enter", cache.prompt.hint or "save" }, { "esc", "cancel" } })
   elseif cache.choosing then
     local count = #cache.review.progress.comments
     local what = count == 0 and "Send a review" or count == 1 and "Send a review with 1 comment"
       or "Send a review with " .. count .. " comments"
     frame:print(3, 1, style.accent(fit(what, frame.width - 3)))
-    draw_hints(frame, 3, { { "a", "approve" }, { "c", "comment only" }, { "r", "request changes" }, { "esc", "cancel" } })
+    look.hints(frame, 3, { { "a", "approve" }, { "c", "comment only" }, { "r", "request changes" }, { "esc", "cancel" } })
   elseif cache.sending then
     frame:print(3, 1, style.muted("Sending the review…"))
   elseif cache.feedback then
@@ -912,7 +863,7 @@ local function draw_footer(self, frame)
     elseif frame.width < wide then
       hints = { { "tab", "files" }, { "v", "viewed" }, { "c", "comment" }, { "s", "send" }, { "?", "all keys" } }
     end
-    draw_hints(frame, 1, hints)
+    look.hints(frame, 1, hints)
   end
 end
 
@@ -937,13 +888,8 @@ local function draw(self, frame)
   end
   local progress = " " .. viewed .. " of " .. #review.files .. " viewed  "
   local bar = frame.width >= 70 and 16 or 0
-  local filled = #review.files > 0 and math.floor(bar * viewed / #review.files) or 0
-  if viewed > 0 and bar > 0 then
-    filled = math.max(1, filled)
-  end
   header:print(3, 1, style.heading(fit(review.title:gsub("%c", " "), frame.width - #progress - bar - 5)))
-  header:print_right(1, (viewed == #review.files and style.positive or style.accent)(("━"):rep(filled)),
-    style.rule(("━"):rep(bar - filled)), style.muted(progress))
+  look.progress(header, 1, viewed, #review.files, bar, progress)
   local repository, number = review.url:match("github%.com/[^/]+/([^/]+)/pull/(%d+)")
   local right = cache.loading and "refreshing…  " or ""
   local count = #review.progress.comments
@@ -967,9 +913,7 @@ local function draw(self, frame)
     local list, rule
     list, content = content:cut_left(list_width)
     rule, content = content:cut_left(1)
-    for y = 1, rule.height do
-      rule:print(1, y, style.rule("│"))
-    end
+    look.divider(rule)
     draw_files(self, list)
     cache.list_width = list_width
   else
@@ -977,7 +921,7 @@ local function draw(self, frame)
   end
   cache.diff_width = content.width
   if cache.helping then
-    draw_help(content)
+    look.help(content, help)
   elseif cache.listing and not side then
     draw_files(self, content)
   elseif #review.files == 0 then

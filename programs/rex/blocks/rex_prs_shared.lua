@@ -1,54 +1,11 @@
--- Colors, text and commands that the pull request blocks share.
+-- Commands that the pull request blocks share. rex_look.lua holds their look.
 
 local shared = {}
 
 local command = assert(rex.settings.command, "set settings.command to the rex-prs argv")
 
--- Neon marks what needs attention; everything else stays gray. Light terminals
--- get a darker shade of the same hue.
-local color = {
-  green = { light = "#1a7f37", dark = "#64ff35" },
-  yellow = { light = "#9a6700", dark = "#ffe600" },
-  pink = { light = "#cf222e", dark = "#ff477e" },
-  cyan = { light = "#0969da", dark = "#00e5ff" },
-  gray = { light = "#6e7781", dark = "#7d8590" },
-  surface = { light = "#eaeef2", dark = "#262b36" },
-  cursor = { light = "#dde3ea", dark = "#2f3242" },
-  faint = { light = "#afb8c1", dark = "#4c5166" },
-  added = { light = "#e6ffec", dark = "#1e2f2f" },
-  added_word = { light = "#abf2bc", dark = "#2a5e47" },
-  removed = { light = "#ffebe9", dark = "#33222f" },
-  removed_word = { light = "#ffc1ba", dark = "#71294a" },
-  violet = { light = "#8250df", dark = "#c4a7ff" },
-  sand = { light = "#0a3069", dark = "#e3d9a0" },
-  blue = { light = "#0550ae", dark = "#8fd3ff" },
-}
-
-local style = {
-  heading = rex.tui.style { bold = true },
-  section = rex.tui.style { fg = color.gray, bold = true },
-  accent = rex.tui.style { fg = color.cyan, bold = true },
-  muted = rex.tui.style { fg = color.gray },
-  positive = rex.tui.style { fg = color.green },
-  warning = rex.tui.style { fg = color.yellow },
-  negative = rex.tui.style { fg = color.pink, bold = true },
-  selected = rex.tui.style { bg = color.surface },
-  rule = rex.tui.style { fg = color.surface },
-  cursor = rex.tui.style { bg = color.cursor },
-  added = rex.tui.style { bg = color.added },
-  removed = rex.tui.style { bg = color.removed },
-  added_word = rex.tui.style { bg = color.added_word },
-  removed_word = rex.tui.style { bg = color.removed_word },
-  faint = rex.tui.style { fg = color.faint },
-  -- Syntax classes from rex-prs. They stay softer than the neon status colors.
-  comment = rex.tui.style { fg = color.gray, italic = true },
-  keyword = rex.tui.style { fg = color.violet },
-  string = rex.tui.style { fg = color.sand },
-  number = rex.tui.style { fg = color.sand },
-  name = rex.tui.style { fg = color.blue },
-}
-style.neutral, style.info = style.muted, style.muted
-shared.style = style
+local look = require("rex_look")
+shared.style, shared.fit = look.style, look.fit
 
 -- Commands run in a module-level timer, not in block callbacks. A callback that
 -- waits in rex.exec holds up every key and redraw of its block, and Rex stops
@@ -134,16 +91,6 @@ function shared.fetch(self, arguments, done, options)
       done(nil, "rex-prs returned invalid JSON")
     end
   end, options)
-end
-
-function shared.fit(text, width)
-  text = tostring(text):gsub("%c", " ")
-  if rex.text.width(text) <= width then
-    return text
-  elseif width < 1 then
-    return ""
-  end
-  return rex.text.truncate(text, width - 1) .. "…"
 end
 
 -- Opens a block in a new tab of the session that holds this block. It waits for

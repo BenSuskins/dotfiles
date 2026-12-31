@@ -66,6 +66,7 @@ in
   # Rex loads block modules from the directory that holds init.lua.
   ".config/rex/pull_requests.lua".source = ../../programs/rex/blocks/pull_requests.lua;
   ".config/rex/review_files.lua".source = ../../programs/rex/blocks/review_files.lua;
+  ".config/rex/rex_look.lua".source = ../../programs/rex/blocks/rex_look.lua;
   ".config/rex/rex_prs_shared.lua".source = ../../programs/rex/blocks/rex_prs_shared.lua;
 
   "Library/Application Support/com.mitchellh.ghostty" = {
