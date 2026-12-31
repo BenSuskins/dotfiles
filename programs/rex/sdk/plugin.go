@@ -49,6 +49,9 @@ type Item struct {
 	URL      string
 	Badge    Badge   // Optional item state, shown after the other statuses.
 	Statuses []Badge // Optional indicators in display priority order.
+
+	// Data holds more fields for the plugin's own block. The dashboard ignores it.
+	Data map[string]string
 }
 
 // Badge displays a status label with a semantic color.

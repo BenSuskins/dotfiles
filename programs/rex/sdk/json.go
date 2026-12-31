@@ -17,10 +17,11 @@ type badgeJSON struct {
 }
 
 type itemJSON struct {
-	Title    string      `json:"title"`
-	Subtitle string      `json:"subtitle"`
-	URL      string      `json:"url"`
-	Badges   []badgeJSON `json:"badges"`
+	Title    string            `json:"title"`
+	Subtitle string            `json:"subtitle"`
+	URL      string            `json:"url"`
+	Badges   []badgeJSON       `json:"badges"`
+	Data     map[string]string `json:"data,omitempty"`
 }
 
 type listJSON struct {
@@ -88,7 +89,7 @@ func encodeList(list List) listJSON {
 				badges = append(badges, encodeBadge(badge))
 			}
 		}
-		encoded.Items = append(encoded.Items, itemJSON{Title: item.Title, Subtitle: item.Subtitle, URL: item.URL, Badges: badges})
+		encoded.Items = append(encoded.Items, itemJSON{Title: item.Title, Subtitle: item.Subtitle, URL: item.URL, Badges: badges, Data: item.Data})
 	}
 	return encoded
 }
@@ -121,16 +122,20 @@ func plainText(text string, format ContentFormat) string {
 }
 
 func encodeBadge(badge Badge) badgeJSON {
-	tone := "neutral"
-	switch badge.Tone {
+	return badgeJSON{Label: badge.Label, Tone: badge.Tone.String()}
+}
+
+// String returns the name that blocks use for the tone.
+func (tone Tone) String() string {
+	switch tone {
 	case Positive:
-		tone = "positive"
+		return "positive"
 	case Warning:
-		tone = "warning"
+		return "warning"
 	case Negative:
-		tone = "negative"
+		return "negative"
 	case Informational:
-		tone = "info"
+		return "info"
 	}
-	return badgeJSON{Label: badge.Label, Tone: tone}
+	return "neutral"
 }

@@ -510,7 +510,7 @@ local function build_keys(spec)
       end
     end,
   }
-  spec.help = { { "↑ ↓", "choose a " .. spec.noun } }
+  spec.help = { { "↑ ↓", "choose " .. (spec.noun:match("^[aeiou]") and "an " or "a ") .. spec.noun } }
   local function help(key, text)
     spec.help[#spec.help + 1] = { key, text }
   end

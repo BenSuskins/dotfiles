@@ -177,4 +177,32 @@ function kit.open_tab(self, block, title, label)
   end)
 end
 
+-- Opens the file review of a pull request in a tab.
+function kit.open_review(self, title, url)
+  local opened, err = kit.open_tab(self, {
+    flavor = "com.bensuskins.dotfiles.files",
+    options = { url = url },
+  }, "Review: " .. title)
+  if not opened then
+    kit.fail(self, "Could not open the review", err)
+  end
+  return opened
+end
+
+-- Opens a Claude Code background session in a tab. claude is the program's argv.
+function kit.open_thread(self, claude, id, name, cwd)
+  local opened, err = kit.open_tab(self, {
+    flavor = "com.superlogical.terminal.shell",
+    options = {
+      command = kit.argv(claude, { "attach", id }),
+      cwd = cwd,
+      interactive = true,
+    },
+  }, name, "thread " .. id)
+  if not opened then
+    kit.fail(self, "Could not open the thread", err)
+  end
+  return opened
+end
+
 return kit

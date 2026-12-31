@@ -19,13 +19,7 @@ local review_files = {
   hint = "review files",
   help = "review all its files",
   run = function(self, item)
-    local opened, err = kit.open_tab(self, {
-      flavor = "com.bensuskins.dotfiles.files",
-      options = { url = item.url },
-    }, "Review: " .. item.title)
-    if not opened then
-      kit.fail(self, "Could not open the review", err)
-    elseif self.options.quick then
+    if kit.open_review(self, item.title, item.url) and self.options.quick then
       self:close()
     end
   end,

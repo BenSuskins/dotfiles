@@ -81,6 +81,33 @@ in
         instructions = "${../../programs/rex/coordinator.md}",
         shortcut = "cmd+alt+t",
       }
+
+      -- Trial: what needs me now, from Linear, GitHub and those sessions.
+      rex.plugin {
+        name = "com.bensuskins.today",
+        module = "today",
+        settings = {
+          command = { "${rexPrs}/bin/rex-today", "--claude=" .. claude[1] },
+          claude = claude,
+        },
+      }
+      plugins.register {
+        name = "today",
+        title = "Toggle Today",
+        shortcut = "cmd+alt+l",
+        category = "today",
+        keywords = "linear issues tickets",
+        flavor = "com.bensuskins.today.list",
+      }
+      plugins.register {
+        name = "quick_look_today",
+        title = "Quick Look: Today",
+        category = "today",
+        keywords = "linear issues tickets",
+        flavor = "com.bensuskins.today.list",
+        options = { quick = true },
+        floating = true,
+      }
     end
   '';
   "Library/Application Support/com.mitchellh.ghostty" = {

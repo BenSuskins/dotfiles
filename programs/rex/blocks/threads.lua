@@ -107,17 +107,7 @@ list.block {
       hint = "open",
       help = "open it in a tab",
       run = function(self, thread)
-        local opened, err = kit.open_tab(self, {
-          flavor = "com.superlogical.terminal.shell",
-          options = {
-            command = kit.argv(rex.settings.command, { "attach", thread.id }),
-            cwd = thread.cwd,
-            interactive = true,
-          },
-        }, thread.name or thread.id, "thread " .. thread.id)
-        if not opened then
-          kit.fail(self, "Could not open the thread", err)
-        end
+        kit.open_thread(self, rex.settings.command, thread.id, thread.name or thread.id, thread.cwd)
       end,
     },
   },
