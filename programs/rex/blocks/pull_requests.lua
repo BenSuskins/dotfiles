@@ -3,35 +3,12 @@
 -- The block only draws and handles keys. rex-prs fetches the data as JSON; its
 -- path arrives in rex.settings.command from the rex.plugin entry in init.lua.
 
-local command = assert(rex.settings.command, "set settings.command to the rex-prs argv")
+local shared = require("rex_prs_shared")
+local style, run, fetch, fit = shared.style, shared.run, shared.fetch, shared.fit
 local open_command = rex.settings.open_command or { "/usr/bin/open" }
 
 local details_delay = 0.3 -- Seconds the selection must rest before details load.
 local wide = 110 -- Columns needed to place details beside the list.
-
--- Neon marks what needs attention; everything else stays gray. Light terminals
--- get a darker shade of the same hue.
-local color = {
-  green = { light = "#1a7f37", dark = "#64ff35" },
-  yellow = { light = "#9a6700", dark = "#ffe600" },
-  pink = { light = "#cf222e", dark = "#ff477e" },
-  cyan = { light = "#0969da", dark = "#00e5ff" },
-  gray = { light = "#6e7781", dark = "#7d8590" },
-  surface = { light = "#eaeef2", dark = "#262b36" },
-}
-
-local style = {
-  heading = rex.tui.style { bold = true },
-  section = rex.tui.style { fg = color.gray, bold = true },
-  accent = rex.tui.style { fg = color.cyan, bold = true },
-  muted = rex.tui.style { fg = color.gray },
-  positive = rex.tui.style { fg = color.green },
-  warning = rex.tui.style { fg = color.yellow },
-  negative = rex.tui.style { fg = color.pink, bold = true },
-  selected = rex.tui.style { bg = color.surface },
-  rule = rex.tui.style { fg = color.surface },
-}
-style.neutral, style.info = style.muted, style.muted
 
 local icons = { positive = "✓", warning = "◷", negative = "×", info = "◌", neutral = "·" }
 
@@ -55,89 +32,6 @@ local function group_of(item)
     end
   end
   return group
-end
-
--- Commands run in a module-level timer, not in block callbacks. A callback that
--- waits in rex.exec holds up every key and redraw of its block, and Rex stops
--- rex.exec.start commands as soon as the callback returns. Module timers run
--- one at a time, so a single pump runs all the commands side by side. It exits
--- when none are left.
-local waiting, pumping = {}, false
-
-local function finish(job, output, err)
-  local ok, problem = pcall(job.done, output, err)
-  if not ok then
-    rex.log("error", "pull request callback failed: " .. tostring(problem))
-  end
-  job.block:redraw()
-end
-
--- Do not wrap this in pcall. Before 1.1.0-preview.4, rex.sleep cannot pause
--- inside one.
-local function pump()
-  local running = {}
-  while #waiting > 0 or #running > 0 do
-    while #waiting > 0 do
-      local job = table.remove(waiting, 1)
-      local handle, err = rex.exec.start(job.argv, { timeout = 60 })
-      if handle then
-        job.handle = handle
-        running[#running + 1] = job
-      else
-        finish(job, nil, tostring(err))
-      end
-    end
-    for index = #running, 1, -1 do
-      local job = running[index]
-      if job.block.cache.closed then
-        job.handle:kill()
-        table.remove(running, index)
-      elseif not job.handle:running() then
-        table.remove(running, index)
-        local result, err = job.handle:wait()
-        if not result then
-          finish(job, nil, tostring(err))
-        elseif result.timed_out then
-          finish(job, nil, "timed out")
-        elseif not result.ok then
-          finish(job, nil, result.stderr:match("[^\r\n]+") or ("exit status " .. tostring(result.code)))
-        else
-          finish(job, result.stdout)
-        end
-      end
-    end
-    rex.sleep(0.05)
-  end
-  pumping = false
-end
-
-local function run(self, base, arguments, done)
-  local argv = {}
-  for _, part in ipairs(base) do
-    argv[#argv + 1] = part
-  end
-  for _, part in ipairs(arguments) do
-    argv[#argv + 1] = part
-  end
-  waiting[#waiting + 1] = { block = self, argv = argv, done = done }
-  if not pumping then
-    pumping = true
-    rex.after(0, pump)
-  end
-end
-
-local function fetch(self, arguments, done)
-  run(self, command, arguments, function(output, err)
-    if not output then
-      return done(nil, err)
-    end
-    local ok, value = pcall(rex.json.decode, output)
-    if ok and type(value) == "table" then
-      done(value)
-    else
-      done(nil, "rex-prs returned invalid JSON")
-    end
-  end)
 end
 
 local function selected_item(self)
@@ -229,6 +123,22 @@ local function open_selected(self)
   end)
 end
 
+local function review_selected(self)
+  local item = selected_item(self)
+  if not item then
+    return
+  end
+  local opened, err = shared.open_tab(self, {
+    flavor = "com.bensuskins.dotfiles.files",
+    options = { url = item.url },
+  }, "Review: " .. item.title)
+  if not opened then
+    self.cache.feedback = "Could not open the review: " .. tostring(err)
+  elseif self.options.quick then
+    self:close()
+  end
+end
+
 local function copy_selected(self)
   local item = selected_item(self)
   if item then
@@ -304,16 +214,6 @@ local function detail_lines(entry, width)
   end
   entry.lines, entry.width = lines, width
   return lines
-end
-
-local function fit(text, width)
-  text = tostring(text):gsub("%c", " ")
-  if rex.text.width(text) <= width then
-    return text
-  elseif width < 1 then
-    return ""
-  end
-  return rex.text.truncate(text, width - 1) .. "…"
 end
 
 local function draw_details(self, frame)
@@ -411,7 +311,8 @@ local function draw_status(self, frame)
   end
   frame:hints {
     { key = "↑↓", label = "select" },
-    { key = "o", label = "open" },
+    { key = "enter", label = "review files" },
+    { key = "o", label = "browser" },
     { key = "c", label = "copy" },
     { key = "space", label = "scroll" },
     { key = "r", label = "refresh" },
@@ -426,12 +327,18 @@ local keys = {
   ["end"] = function(self) select(self, #self.cache.items) end,
   space = function(self) self.cache.scroll = self.cache.scroll + self.cache.page end,
   b = function(self) self.cache.scroll = math.max(0, self.cache.scroll - self.cache.page) end,
-  enter = open_selected,
+  enter = review_selected,
+  o = open_selected,
+  esc = function(self)
+    if self.options.quick then
+      self:close()
+    end
+  end,
   c = copy_selected,
   r = refresh,
   q = function(self) self:close() end,
 }
-keys.k, keys.j, keys.o = keys.up, keys.down, keys.enter
+keys.k, keys.j = keys.up, keys.down
 keys.pagedown, keys.pageup = keys.space, keys.b
 
 rex.block_type {
@@ -518,3 +425,5 @@ rex.block_type {
     draw_status(self, footer)
   end,
 }
+
+require("review_files")

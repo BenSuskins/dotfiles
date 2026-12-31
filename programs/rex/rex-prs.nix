@@ -1,6 +1,7 @@
 {
   buildGoModule,
   gh,
+  git,
   lib,
   makeWrapper,
 }:
@@ -16,6 +17,11 @@ buildGoModule {
   nativeBuildInputs = [ makeWrapper ];
 
   postInstall = ''
-    wrapProgram "$out/bin/rex-prs" --prefix PATH : ${lib.makeBinPath [ gh ]}
+    wrapProgram "$out/bin/rex-prs" --prefix PATH : ${
+      lib.makeBinPath [
+        gh
+        git
+      ]
+    }
   '';
 }
