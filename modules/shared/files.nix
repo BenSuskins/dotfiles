@@ -61,6 +61,19 @@ in
         command = "${rexPrs}/bin/rex-prs",
         bounds = plugins.quick_look_bounds,
       }
+
+      -- Trial: a Claude Code coordinator with its background sessions.
+      local claude = { "claude" }
+      rex.plugin {
+        name = "com.bensuskins.threads",
+        module = "threads",
+        settings = { command = claude, path = "${config.home.homeDirectory}/.local/bin:/opt/homebrew/bin" },
+      }
+      dofile("${../../programs/rex/claude_threads.lua}").register {
+        command = claude,
+        instructions = "${../../programs/rex/coordinator.md}",
+        shortcut = "cmd+alt+t",
+      }
     end
   '';
   # Rex loads block modules from the directory that holds init.lua.
@@ -68,6 +81,7 @@ in
   ".config/rex/review_files.lua".source = ../../programs/rex/blocks/review_files.lua;
   ".config/rex/rex_look.lua".source = ../../programs/rex/blocks/rex_look.lua;
   ".config/rex/rex_prs_shared.lua".source = ../../programs/rex/blocks/rex_prs_shared.lua;
+  ".config/rex/threads.lua".source = ../../programs/rex/blocks/threads.lua;
 
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;
