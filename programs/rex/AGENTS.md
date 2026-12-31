@@ -91,8 +91,9 @@ requests and reviews, and the Claude threads that wait for you.
 and why. An issue and its open pull request share a row, found by the link in
 Linear or by the issue's identifier in the pull request's title.
 
-The block only reads from Linear, so a read-only key is enough. Without a key it
-shows the other sources and says that the key is missing. To add one:
+The only thing that the block changes in Linear is the status of an issue. The key
+needs read and write access for that, and read access for the rest. Without a
+key it shows the other sources and says that the key is missing. To add one:
 
 1. Create a personal API key in Linear under **Settings > Security & access**.
 2. Run `security add-generic-password -U -s rex-linear -a "$USER" -w` and paste
@@ -103,6 +104,10 @@ shows the other sources and says that the key is missing. To add one:
 The board also has issues of future cycles and those completed in the last seven
 days. The threads block has the same key. A list block gets a board when it
 sets `column`; see [blocks/rex_board.lua](blocks/rex_board.lua).
+
+`shift` with `←` or `→` moves a card to the next column, and `m` lists every
+status of the issue's team. The whole team sees the change. The card moves once
+Linear has accepted it.
 
 `a` starts work on an issue. It asks for a repository in `~/workspace` and
 remembers the last one for each Linear team. Enter runs `claude --bg` there with

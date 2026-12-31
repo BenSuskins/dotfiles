@@ -22,7 +22,11 @@
 --   column(item)               optional, returns { label, order, style } to let
 --                              "v" show the items as a board. Items that are in
 --                              no group appear on the board only
---   actions                    each { key, also, hint, help, run(self, item) }
+--   actions                    each { key, also, hint, help, run(self, item) }.
+--                              label replaces the key in the help, and an
+--                              action without help is left out there
+--
+-- An action that changed an item calls list.changed(self) to show it.
 
 local look = require("rex_look")
 local kit = require("rex_kit")
@@ -167,7 +171,8 @@ local function set_list(spec, self, loaded)
   cache.scroll = scroll
 end
 
-local function refresh(spec, self)
+local refresh
+function refresh(spec, self)
   local cache = self.cache
   if cache.loading then
     return
@@ -175,6 +180,11 @@ local function refresh(spec, self)
   cache.loading = true
   spec.list(self, function(loaded, err)
     cache.loading, cache.error = false, err
+    if cache.changed then
+      -- This list may be older than the change, so load another.
+      cache.changed = false
+      return refresh(spec, self)
+    end
     if loaded then
       cache.fresh = true
       for _, entry in pairs(cache.details) do
@@ -183,6 +193,14 @@ local function refresh(spec, self)
       set_list(spec, self, loaded)
     end
   end)
+end
+
+-- Draws the items again after an action changed one, and then loads them.
+function list.changed(self)
+  local cache = self.cache
+  cache.changed = cache.loading
+  set_list(cache.spec, self, cache.loaded)
+  refresh(cache.spec, self)
 end
 
 -- Drawing --------------------------------------------------------------------
@@ -598,7 +616,9 @@ local function build_keys(spec)
     if action.also then
       keys[action.also] = run
     end
-    help(action.key, action.help)
+    if action.help then
+      help(action.label or action.key, action.help)
+    end
   end
   help()
   help("r", "refresh")
@@ -655,6 +675,7 @@ function list.block(spec)
     -- create also runs when Rex restores the block or reloads this file.
     create = function(self)
       local cache = self.cache
+      cache.spec = spec
       cache.items, cache.details = {}, {}
       cache.selected, cache.scroll, cache.page = 1, 0, 1
       open[self.id] = self
@@ -677,6 +698,7 @@ function list.block(spec)
     key = function(self, event)
       local cache = self.cache
       if cache.picker then
+        cache.feedback = nil
         board.picker_key(self, event.key)
       elseif cache.helping then
         cache.helping = false

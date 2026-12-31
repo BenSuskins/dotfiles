@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -219,7 +218,7 @@ func issueItem(issue linear.Issue, pull *sdk.Item, agent *thread, now time.Time)
 	item = withData(item, group, "issue", alert, tone)
 	item.Data["branch"], item.Data["card"] = issue.BranchName, card
 	item.Data["column"] = issue.State.Name
-	item.Data["column_order"] = fmt.Sprintf("%d %012.4f", slices.Index(stateTypes, issue.State.Type), issue.State.Position)
+	item.Data["column_order"] = issue.State.Order()
 	if agent != nil && agent.live() {
 		item.Data["agent"], item.Data["agent_cwd"] = agent.ID, agent.CWD
 	}
@@ -233,9 +232,6 @@ func issueItem(issue linear.Issue, pull *sdk.Item, agent *thread, now time.Time)
 	}
 	return item
 }
-
-// The order of the columns on the board.
-var stateTypes = []string{"triage", "backlog", "unstarted", "started", "completed"}
 
 // withData copies the item and adds what the block needs besides its text.
 func withData(item sdk.Item, group, kind, alert string, tone sdk.Tone) sdk.Item {

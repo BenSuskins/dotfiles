@@ -24,7 +24,6 @@ func TestFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := Source{Workspace: root, folders: filepath.Join(t.TempDir(), "cache", "folders.json")}
-	const link = "https://linear.app/acme/issue/ENG-1/x"
 	check := func(pull string, want ...string) {
 		t.Helper()
 		folders, err := source.Folders(link, pull)

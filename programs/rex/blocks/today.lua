@@ -67,7 +67,7 @@ local function start_agent(self, item)
     for index, folder in ipairs(folders) do
       options[index] = { label = folder.name, value = folder }
     end
-    list.pick(self, "Where should Claude work on " .. item.title .. "?", options, "start agent", "coordinator", function(folder, key)
+    list.pick(self, "Where should Claude work on “" .. item.title .. "”?", options, "start agent", "coordinator", function(folder, key)
       local target = { "--url=" .. item.url, "--folder=" .. folder.path }
       if key == "tab" then
         kit.say(self, "Loading the ticket…", style.muted)
@@ -93,6 +93,65 @@ local function start_agent(self, item)
         data.agent, data.agent_cwd = work.id, folder.path
         kit.say(self, "Agent started in " .. folder.name .. ". Press a to open it")
       end, { timeout = 200, keep = true })
+    end)
+  end)
+end
+
+-- Moving a ticket changes it for the whole team, so a card only moves once
+-- Linear has accepted the change.
+local function move(self, item, arguments)
+  if self.cache.moving then
+    return kit.say(self, "Still moving the last ticket", style.muted)
+  end
+  self.cache.moving = true
+  kit.say(self, "Moving the ticket…", style.muted)
+  kit.fetch(self, kit.argv({ "--json=move", "--url=" .. item.url }, arguments), function(state, err)
+    self.cache.moving = false
+    if not state then
+      return kit.fail(self, "Could not move the ticket", err)
+    end
+    -- A refresh can have replaced the item meanwhile.
+    for _, current in ipairs(self.cache.loaded.items) do
+      if current.url == item.url then
+        current.data.column, current.data.column_order = state.name, state.order
+        if not state.on_board then
+          current.data.column = nil
+        end
+      end
+    end
+    list.changed(self)
+    kit.say(self, "Moved to " .. state.name .. (state.on_board and "" or ", which the board leaves out"))
+  end, { keep = true })
+end
+
+local function step(by)
+  return function(self, item)
+    if not self.cache.columns then
+      kit.say(self, "Press m to move a ticket from the list", style.muted)
+    else
+      move(self, item, { "--step=" .. by })
+    end
+  end
+end
+
+local function choose_state(self, item)
+  if item.data.kind ~= "issue" then
+    return kit.say(self, "Only Linear issues can move", style.muted)
+  end
+  kit.say(self, "Loading the team's statuses…", style.muted)
+  kit.fetch(self, { "--json=states", "--url=" .. item.url }, function(states, err)
+    if not states then
+      return kit.fail(self, "Could not load the statuses", err)
+    end
+    self.cache.feedback = nil
+    local options = {}
+    for _, state in ipairs(states) do
+      if not state.current then
+        options[#options + 1] = { label = state.name, value = state }
+      end
+    end
+    list.pick(self, "Move “" .. item.title .. "” to", options, "move", nil, function(state)
+      move(self, item, { "--state=" .. state.id })
     end)
   end)
 end
@@ -168,6 +227,9 @@ list.block {
       end,
     },
     { key = "a", hint = "agent", help = "start a Claude agent on the issue, or open its agent", run = start_agent },
+    { key = "m", hint = "move", help = "move the issue to another status", run = choose_state },
+    { key = "shift+left", label = "shift ←→", help = "move the card to the next column", run = step(-1) },
+    { key = "shift+right", run = step(1) },
     { key = "p", hint = "PR files", help = "review the files of its pull request", run = review },
     { key = "o", help = "open it in the browser", run = browser },
     {

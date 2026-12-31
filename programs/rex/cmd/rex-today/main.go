@@ -1,4 +1,5 @@
-// Command rex-today supplies the Today block with data, and starts agents.
+// Command rex-today supplies the Today block with data, starts agents and moves
+// issues.
 package main
 
 import (
@@ -11,15 +12,17 @@ import (
 )
 
 func main() {
-	kind := flag.String("json", "list", "what to print: saved, list, details, folders, brief or start")
-	url := flag.String("url", "", "issue, or pull request for --json=details")
-	folder := flag.String("folder", "", "repository for --json=brief and --json=start")
-	pull := flag.String("pull", "", "pull request of the issue, for --json=folders")
+	var request today.Request
+	flag.StringVar(&request.Kind, "json", "list", "what to do and print: saved, list, details, folders, brief, start, states or move")
+	flag.StringVar(&request.URL, "url", "", "issue, or pull request for --json=details")
+	flag.StringVar(&request.Folder, "folder", "", "repository for --json=brief and --json=start")
+	flag.StringVar(&request.Pull, "pull", "", "pull request of the issue, for --json=folders")
+	flag.StringVar(&request.State, "state", "", "ID of the new state for --json=move")
+	flag.IntVar(&request.Step, "step", 0, "columns to move by for --json=move, instead of --state")
 	claude := flag.String("claude", "", "Claude Code program, for its background sessions")
 	workspace := flag.String("workspace", "", "folder that holds the repositories")
 	flag.Parse()
-	source := today.New(*claude, *workspace)
-	if err := source.WriteJSON(context.Background(), os.Stdout, *kind, *url, *folder, *pull); err != nil {
+	if err := today.New(*claude, *workspace).WriteJSON(context.Background(), os.Stdout, request); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

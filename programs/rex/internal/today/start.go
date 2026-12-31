@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -198,19 +199,34 @@ func startThread(ctx context.Context, claude, folder string, work Work) (string,
 	return string(started[1]), nil
 }
 
-// WriteJSON prints folders, brief or start, besides the kinds of sdk.WriteJSON.
-func (source Source) WriteJSON(ctx context.Context, output *os.File, kind, link, folder, pull string) error {
+// Request is what the block asks for.
+type Request struct {
+	Kind   string // One of the kinds of WriteJSON.
+	URL    string // The issue, or the pull request for details.
+	Folder string // The repository, for brief and start.
+	Pull   string // The pull request of the issue, for folders.
+	State  string // The ID of the new state, for move.
+	Step   int    // The number of states to move by, if State is empty.
+}
+
+// WriteJSON prints folders, brief, start, states or move, besides the kinds of sdk.WriteJSON.
+func (source Source) WriteJSON(ctx context.Context, output io.Writer, request Request) error {
+	link, folder := request.URL, request.Folder
 	var result any
 	var err error
-	switch kind {
+	switch request.Kind {
 	case "folders":
-		result, err = source.Folders(link, pull)
+		result, err = source.Folders(link, request.Pull)
 	case "brief":
 		result, err = source.Brief(ctx, link, folder)
 	case "start":
 		result, err = source.Start(ctx, link, folder)
+	case "states":
+		result, err = states(ctx, linear.Client{Key: linear.FindKey(ctx)}, link)
+	case "move":
+		result, err = move(ctx, linear.Client{Key: linear.FindKey(ctx)}, link, request.State, request.Step)
 	default:
-		return sdk.WriteJSON(ctx, output, source, kind, link)
+		return sdk.WriteJSON(ctx, output, source, request.Kind, link)
 	}
 	if err != nil {
 		return err

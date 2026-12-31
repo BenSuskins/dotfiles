@@ -1,9 +1,10 @@
-// Package linear reads the signed-in person's issues from Linear. It never
-// changes anything there.
+// Package linear reads the signed-in person's issues from Linear, and moves them
+// to another workflow state. It changes nothing else there.
 package linear
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,9 @@ const (
 
 // ErrNoKey means that no API key is set up on this machine.
 var ErrNoKey = errors.New("no Linear API key")
+
+// ErrForbidden means that the key or the person may not do this.
+var ErrForbidden = errors.New("Linear does not allow this")
 
 // Client sends requests with one API key.
 type Client struct {
@@ -76,8 +80,18 @@ type Issue struct {
 // State is a workflow state. Teams choose the name, and Linear sets the type:
 // triage, backlog, unstarted, started, completed, canceled or duplicate.
 type State struct {
-	Name, Type string
-	Position   float64 // The order among states of the same type.
+	ID, Name, Type string
+	Position       float64 // The order among states of the same type.
+}
+
+// The order that work goes through.
+var stateTypes = []string{"triage", "backlog", "unstarted", "started", "completed", "canceled", "duplicate"}
+
+func (state State) typeOrder() int { return slices.Index(stateTypes, state.Type) }
+
+// Order sorts states as text, across teams.
+func (state State) Order() string {
+	return fmt.Sprintf("%d %012.4f", state.typeOrder(), state.Position)
 }
 
 // Attachment is a link on an issue, such as its pull request.
@@ -207,6 +221,62 @@ func (client Client) Details(ctx context.Context, link string) (Details, error) 
 	return data.Issue, err
 }
 
+// States returns the workflow states of the issue's team in their order, and the
+// ID of the state that the issue is in.
+func (client Client) States(ctx context.Context, link string) ([]State, string, error) {
+	identifier, err := IdentifierOf(link)
+	if err != nil {
+		return nil, "", err
+	}
+	var data struct {
+		Issue struct {
+			State State
+			Team  struct{ States struct{ Nodes []State } }
+		}
+	}
+	const query = `query States($id: String!) {
+		issue(id: $id) {
+			state { id }
+			team { states(first: 100) { nodes { id name type position } } }
+		}
+	}`
+	if err := client.query(ctx, query, map[string]any{"id": identifier}, &data); err != nil {
+		return nil, "", err
+	}
+	states := data.Issue.Team.States.Nodes
+	slices.SortStableFunc(states, func(a, b State) int {
+		return cmp.Or(cmp.Compare(a.typeOrder(), b.typeOrder()), cmp.Compare(a.Position, b.Position))
+	})
+	return states, data.Issue.State.ID, nil
+}
+
+// Move puts the issue in a workflow state of its team, and returns that state.
+func (client Client) Move(ctx context.Context, link, stateID string) (State, error) {
+	identifier, err := IdentifierOf(link)
+	if err != nil {
+		return State{}, err
+	}
+	var data struct {
+		IssueUpdate struct {
+			Success bool
+			Issue   struct{ State State }
+		}
+	}
+	const query = `mutation Move($id: String!, $state: String!) {
+		issueUpdate(id: $id, input: { stateId: $state }) {
+			success
+			issue { state { id name type position } }
+		}
+	}`
+	if err := client.query(ctx, query, map[string]any{"id": identifier, "state": stateID}, &data); err != nil {
+		return State{}, err
+	}
+	if !data.IssueUpdate.Success {
+		return State{}, errors.New("Linear did not move the issue")
+	}
+	return data.IssueUpdate.Issue.State, nil
+}
+
 // IsIssue reports whether a link leads to a Linear issue.
 func IsIssue(link string) bool {
 	_, err := IdentifierOf(link)
@@ -256,18 +326,24 @@ func (client Client) query(ctx context.Context, query string, variables map[stri
 		Data   json.RawMessage
 		Errors []struct {
 			Message    string
-			Extensions struct{ Code string }
+			Extensions struct{ Code, Type string }
 		}
 	}
 	decodeError := json.Unmarshal(contents, &result)
-	code := ""
+	// The API documents code, and Linear's own client goes by type.
+	code, kind := "", ""
 	if len(result.Errors) > 0 {
-		code = result.Errors[0].Extensions.Code
+		code, kind = result.Errors[0].Extensions.Code, strings.ToLower(result.Errors[0].Extensions.Type)
 	}
 	switch {
-	case response.StatusCode == http.StatusUnauthorized || code == "AUTHENTICATION_ERROR":
+	case response.StatusCode == http.StatusForbidden || code == "FORBIDDEN" || kind == "forbidden":
+		if len(result.Errors) > 0 {
+			return fmt.Errorf("%w: %s", ErrForbidden, result.Errors[0].Message)
+		}
+		return ErrForbidden
+	case response.StatusCode == http.StatusUnauthorized || code == "AUTHENTICATION_ERROR" || kind == "authentication error":
 		return errors.New("Linear rejected the API key")
-	case response.StatusCode == http.StatusTooManyRequests || code == "RATELIMITED":
+	case response.StatusCode == http.StatusTooManyRequests || code == "RATELIMITED" || kind == "ratelimited":
 		return errors.New("Linear's rate limit is used up, try again later")
 	case len(result.Errors) > 0:
 		return errors.New(result.Errors[0].Message)
