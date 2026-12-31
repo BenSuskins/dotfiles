@@ -46,3 +46,5 @@ which lists the project's background sessions from `claude agents --json`.
   list blocks or open tabs. Detach afterwards, or the plugin controls the size
   of the panes it opened.
 - Do not read `~/.claude/jobs`. Claude Code documents it as unstable.
+- [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors and drawing shared
+  by the blocks. Use it instead of adding styles to a block.

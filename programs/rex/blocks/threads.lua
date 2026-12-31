@@ -1,52 +1,27 @@
 -- Claude Code background sessions ("threads") as a Rex custom block. It draws
 -- the list and opens threads. claude_threads.lua opens it beside a coordinator.
 
+local look = require("rex_look")
+local style, fit = look.style, look.fit
+
 local command = assert(rex.settings.command, "set settings.command to the claude argv")
 local interval = 3 -- Seconds between refreshes.
-local card_height = 3 -- Title, status and a blank line.
 
--- Neon on dark terminals, a darker shade of the same hue on light ones.
-local color = {
-  green = { light = "#1a7f37", dark = "#64ff35" },
-  yellow = { light = "#9a6700", dark = "#ffe600" },
-  pink = { light = "#cf222e", dark = "#ff477e" },
-  gray = { light = "#6e7781", dark = "#7d8590" },
-  surface = { light = "#eaeef2", dark = "#262b36" },
-}
-local style = {
-  heading = rex.tui.style { bold = true },
-  muted = rex.tui.style { fg = color.gray },
-  good = rex.tui.style { fg = color.green },
-  attention = rex.tui.style { fg = color.yellow, bold = true },
-  bad = rex.tui.style { fg = color.pink, bold = true },
-  selected = rex.tui.style { bg = color.surface },
-}
-
--- Ordered by what needs the user first. Keys are the states that
--- `claude agents --json` documents.
+-- Groups in the order they are listed: what needs the user first. The keys are
+-- the states that `claude agents --json` documents.
 local states = {
-  blocked = { order = 1, label = "Needs you", style = style.attention },
-  failed = { order = 2, label = "Failed", style = style.bad },
-  working = { order = 3, label = "Working", style = style.muted },
-  done = { order = 4, label = "Done", style = style.good },
-  stopped = { order = 5, label = "Stopped", style = style.muted },
+  blocked = { order = 1, title = "Needs you", icon = "●", style = style.warning },
+  failed = { order = 2, title = "Failed", icon = "×", style = style.negative },
+  working = { order = 3, title = "Working", icon = "·", style = style.muted },
+  done = { order = 4, title = "Done", icon = "✓", style = style.positive, quiet = true },
+  stopped = { order = 5, title = "Stopped", icon = "−", style = style.muted, quiet = true },
 }
-local unknown = { order = 6, label = "Unknown", style = style.muted }
+local unknown = { order = 6, title = "Other", icon = "·", style = style.muted }
 local waiting_labels = {
-  ["permission prompt"] = "Needs approval",
-  ["sandbox request"] = "Needs approval",
-  ["input needed"] = "Has a question",
+  ["permission prompt"] = "approval",
+  ["sandbox request"] = "approval",
+  ["input needed"] = "question",
 }
-
-local function fit(text, width)
-  text = tostring(text):gsub("%c", " ")
-  if rex.text.width(text) <= width then
-    return text
-  elseif width < 1 then
-    return ""
-  end
-  return rex.text.truncate(text, width - 1) .. "…"
-end
 
 local function age(started_at)
   local minutes = math.max(0, math.floor((os.time() - (started_at or 0) / 1000) / 60))
@@ -226,29 +201,77 @@ local keys = {
 }
 keys.k, keys.j, keys.o = keys.up, keys.down, keys.enter
 
-local function draw_card(frame, y, thread, selected)
-  local state = thread.state
-  local edge = state.style(selected and "┃" or "│")
-  local title = fit(thread.name, frame.width - 4)
-  frame:print(1, y, edge, " ", selected and style.heading(title) or title)
-  if y < frame.height then
-    local label = fit(thread.waiting or state.label, frame.width - 4)
-    local place = (thread.cwd:match("([^/]+)/*$") or "") .. " · " .. age(thread.started_at)
-    place = fit(place, frame.width - rex.text.width(label) - 6)
-    frame:print(1, y + 1, edge, " ", style.muted(place))
-    frame:print_right(y + 1, state.style(label .. " "))
-  end
-  if selected then
-    for line = y, math.min(y + 1, frame.height) do
-      frame:row(line):apply(style.selected)
+-- One row per thread under a heading per group, with a blank line between groups.
+local function list_rows(threads)
+  local rows, group = {}, nil
+  for index, thread in ipairs(threads) do
+    if thread.state ~= group then
+      if group then
+        rows[#rows + 1] = {}
+      end
+      group = thread.state
+      rows[#rows + 1] = { title = group.title }
     end
+    rows[#rows + 1] = { index = index, thread = thread }
+  end
+  return rows
+end
+
+local function draw_thread(frame, y, thread, selected)
+  local state = thread.state
+  local time = age(thread.started_at)
+  local note = thread.waiting and thread.waiting .. "  " or ""
+  local name = fit(thread.name, frame.width - 8 - rex.text.width(note .. time))
+  frame:print(3, y, state.style(state.icon), " ",
+    selected and style.heading(name) or state.quiet and style.muted(name) or name)
+  frame:print_right(y, state.style(note), style.muted(time), "  ")
+  if selected then
+    look.select(frame, y)
+  end
+end
+
+local function draw_threads(self, frame)
+  local cache = self.cache
+  local rows, at = list_rows(cache.threads), 1
+  for position, row in ipairs(rows) do
+    if row.index == cache.selected then
+      at = position
+    end
+  end
+  -- Keep the selected thread near the middle.
+  local first = math.max(1, math.min(at - math.floor(frame.height / 2), #rows - frame.height + 1))
+  for y = 1, math.min(frame.height, #rows) do
+    local row = rows[first + y - 1]
+    if row.title then
+      frame:print(3, y, style.muted(row.title))
+    elseif row.thread then
+      draw_thread(frame, y, row.thread, row.index == cache.selected)
+    end
+  end
+end
+
+local function draw_header(self, frame)
+  local threads = self.cache.threads
+  local waiting, done = 0, 0
+  for _, thread in ipairs(threads) do
+    waiting = waiting + (thread.state == states.blocked and 1 or 0)
+    done = done + (thread.state == states.done and 1 or 0)
+  end
+  frame:print(3, 1, style.heading("Threads"))
+  local folder = self.options.cwd and self.options.cwd:match("([^/]+)/*$") or "All projects"
+  local alert = waiting > 0 and "● " .. waiting .. (waiting == 1 and " needs you  " or " need you  ") or ""
+  frame:print(3, 2, style.muted(fit(folder, frame.width - rex.text.width(alert) - 3)))
+  frame:print_right(2, style.warning(alert))
+  if #threads > 0 and frame.width >= 32 then
+    local label = " " .. done .. " of " .. #threads .. " done  "
+    look.progress(frame, 1, done, #threads, frame.width >= 70 and 16 or frame.width >= 44 and 8 or 0, label)
   end
 end
 
 local function draw_empty(self, frame)
   local cache = self.cache
   if cache.error then
-    frame:print(3, 1, style.bad(fit("× " .. cache.error, frame.width - 2)))
+    frame:print(3, 1, style.negative(fit("× " .. cache.error, frame.width - 2)))
   elseif not cache.loaded then
     frame:print(3, 1, style.muted("Loading threads…"))
   else
@@ -284,43 +307,23 @@ rex.block_type {
 
   draw = function(self, frame)
     local cache = self.cache
-    if frame.width < 8 or frame.height < 4 then
+    if frame.width < 12 or frame.height < 6 then
       return
     end
-    local header, body = frame:cut_top(2)
-    local content, footer = body:cut_bottom(1)
-
-    header:print(3, 1, style.heading("Threads"))
-    local waiting = 0
-    for _, thread in ipairs(cache.threads) do
-      waiting = waiting + (thread.state == states.blocked and 1 or 0)
-    end
-    if waiting > 0 and frame.width >= 32 then
-      header:print_right(1, style.attention(waiting .. (waiting == 1 and " needs you " or " need you ")))
-    end
-
+    local header, body = frame:cut_top(3)
+    local content, footer = body:cut_bottom(2)
+    draw_header(self, header)
     if #cache.threads == 0 then
       draw_empty(self, content)
     else
-      -- Scroll by whole cards and keep the selected one near the middle.
-      local visible = math.max(1, math.floor((content.height + 1) / card_height))
-      local first = math.max(1, math.min(cache.selected - math.floor(visible / 2), #cache.threads - visible + 1))
-      for offset = 0, math.min(visible, #cache.threads - first + 1) - 1 do
-        local index = first + offset
-        draw_card(content, offset * card_height + 1, cache.threads[index], index == cache.selected)
-      end
+      draw_threads(self, content)
     end
 
     if cache.feedback or cache.error and #cache.threads > 0 then
       local problem = cache.feedback or "Refresh failed: " .. cache.error
-      footer:print(1, 1, style.bad(fit(problem, footer.width)))
+      footer:print(3, 2, style.negative(fit(problem, footer.width - 3)))
     else
-      footer:hints {
-        { key = "↑↓", label = "select" },
-        { key = "enter", label = "open" },
-        { key = "r", label = "refresh" },
-        { key = "q", label = "close" },
-      }
+      look.hints(footer, 2, { { "↑↓", "select" }, { "enter", "open" }, { "r", "refresh" }, { "q", "close" } })
     end
   end,
 }
