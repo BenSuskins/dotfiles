@@ -12,6 +12,7 @@ import (
 type pullStatus struct {
 	ID             string
 	ReviewDecision string
+	Mergeable      string
 	Commits        struct {
 		Nodes []struct {
 			Commit struct {
@@ -41,6 +42,7 @@ func loadStatuses(ctx context.Context, request githubRequest, ids []string) (map
 			... on PullRequest {
 				id
 				reviewDecision
+				mergeable
 				commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 			}
 		} }`
@@ -85,18 +87,22 @@ func (status pullStatus) badges(draft bool) []sdk.Badge {
 		ci = sdk.Badge{Label: "CI pending", Tone: sdk.Warning}
 	}
 
+	badges := []sdk.Badge{ci}
+	if status.Mergeable == "CONFLICTING" {
+		badges = append(badges, sdk.Badge{Label: "Merge conflicts", Tone: sdk.Negative})
+	}
 	review := reviewBadge(status.ReviewDecision)
 	if review.Label == "" {
 		switch {
 		case draft:
-			return []sdk.Badge{ci}
+			return badges
 		case status.ID == "":
 			review.Label = "Review unknown"
 		default:
 			review.Label = "No review decision"
 		}
 	}
-	return []sdk.Badge{ci, review}
+	return append(badges, review)
 }
 
 func reviewBadge(state string) sdk.Badge {

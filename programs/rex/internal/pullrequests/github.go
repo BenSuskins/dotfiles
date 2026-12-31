@@ -17,8 +17,8 @@ import (
 )
 
 type GitHub struct {
-	cachePath string
-	view      View
+	cache sdk.Cache
+	view  View
 }
 
 // View selects which open pull requests the source returns.
@@ -166,10 +166,10 @@ func (details overview) sections() []sdk.Section {
 	if strings.TrimSpace(description) == "" {
 		description = "No description."
 	}
-	overview := sdk.Section{Title: "Overview", Entries: []sdk.DetailEntry{
+	overview := sdk.Section{Title: "Overview", Layout: sdk.Overview, Entries: []sdk.DetailEntry{
 		{Badge: state}, {Badge: review}, {}, {Text: description, Format: sdk.Markdown},
 	}}
-	checks := sdk.Section{Title: "CI checks"}
+	checks := sdk.Section{Title: "CI checks", Layout: sdk.Checks}
 	for _, check := range details.StatusCheckRollup {
 		name, outcome := check.Name, check.Conclusion
 		if name == "" {
@@ -245,13 +245,13 @@ func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error)
 
 	files, err := readPages[changedFile](ctx, pull+"/files")
 	if err != nil {
-		sections = append(sections, sdk.Section{Title: "Changed files", Entries: []sdk.DetailEntry{{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load files", Tone: sdk.Negative}}}})
+		sections = append(sections, sdk.Section{Title: "Changed files", Layout: sdk.Paths, Entries: []sdk.DetailEntry{{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load files", Tone: sdk.Negative}}}})
 	} else {
 		names := make([]string, 0, len(files))
 		for _, file := range files {
 			names = append(names, file.Filename)
 		}
-		section := sdk.Section{Title: "Changed files", Text: strings.Join(names, "\n")}
+		section := sdk.Section{Title: "Changed files", Layout: sdk.Paths, Text: strings.Join(names, "\n")}
 		if len(names) == 0 {
 			section.Entries = []sdk.DetailEntry{{Badge: sdk.Badge{Label: "No changed files"}}}
 		} else if len(files) >= changedFilesLimit {
@@ -269,7 +269,7 @@ func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error)
 	} {
 		entries, err := readPages[discussionEntry](ctx, stream.endpoint)
 		if err != nil {
-			messages = append(messages, sdk.DetailEntry{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load " + stream.name, Tone: sdk.Negative}})
+			messages = appendMessage(messages, sdk.DetailEntry{Text: err.Error(), Badge: sdk.Badge{Label: "Could not load " + stream.name, Tone: sdk.Negative}})
 		}
 		discussion = append(discussion, entries...)
 	}
@@ -278,16 +278,21 @@ func (GitHub) Details(ctx context.Context, item sdk.Item) ([]sdk.Section, error)
 	})
 	for _, entry := range discussion {
 		if entry.State != "PENDING" {
-			if len(messages) > 0 {
-				messages = append(messages, sdk.DetailEntry{})
-			}
-			messages = append(messages, entry.details()...)
+			messages = appendMessage(messages, entry.details()...)
 		}
 	}
 	if len(messages) == 0 {
 		messages = append(messages, sdk.DetailEntry{Badge: sdk.Badge{Label: "No discussion yet"}})
 	}
-	return append(sections, sdk.Section{Title: "Discussion", Entries: messages}), nil
+	return append(sections, sdk.Section{Title: "Discussion", Layout: sdk.Discussion, Entries: messages}), nil
+}
+
+// appendMessage puts an empty entry between messages, as sdk.Discussion needs.
+func appendMessage(messages []sdk.DetailEntry, message ...sdk.DetailEntry) []sdk.DetailEntry {
+	if len(messages) > 0 {
+		messages = append(messages, sdk.DetailEntry{})
+	}
+	return append(messages, message...)
 }
 
 func endpoints(rawURL string) (string, string, error) {

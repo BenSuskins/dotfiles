@@ -33,13 +33,20 @@ in
       category = "repos",
       command = { "${rexPrs}/bin/rex-prs", "--view=review-requested" },
     }
-    -- Trial: the review list as a custom block. Older versions of Rex have no
-    -- block plugins, so they keep only the dashboards above.
+    -- Trial: both lists as custom blocks. Older versions of Rex have no block
+    -- plugins, so they keep only the dashboards above.
     if rex.plugin then
       rex.plugin {
         name = "com.bensuskins.dotfiles",
         module = "pull_requests",
-        settings = { command = { "${rexPrs}/bin/rex-prs", "--view=review-requested" } },
+        settings = { command = { "${rexPrs}/bin/rex-prs" } },
+      }
+      plugins.register {
+        name = "repos_prs_block",
+        title = "Toggle my open pull requests (block)",
+        shortcut = "cmd+alt+g",
+        category = "repos",
+        flavor = "com.bensuskins.dotfiles.mine",
       }
       plugins.register {
         name = "repos_prs_review_block",
@@ -76,18 +83,16 @@ in
       }
     end
   '';
-  # Rex loads block modules from the directory that holds init.lua.
-  ".config/rex/pull_requests.lua".source = ../../programs/rex/blocks/pull_requests.lua;
-  ".config/rex/review_files.lua".source = ../../programs/rex/blocks/review_files.lua;
-  ".config/rex/rex_look.lua".source = ../../programs/rex/blocks/rex_look.lua;
-  ".config/rex/rex_prs_shared.lua".source = ../../programs/rex/blocks/rex_prs_shared.lua;
-  ".config/rex/threads.lua".source = ../../programs/rex/blocks/threads.lua;
-
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;
     recursive = true;
   };
 }
+# Rex loads block modules from the directory that holds init.lua.
+// lib.mapAttrs' (
+  name: _:
+  lib.nameValuePair ".config/rex/${name}" { source = ../../programs/rex/blocks + "/${name}"; }
+) (builtins.readDir ../../programs/rex/blocks)
 // lib.optionalAttrs (hostRole == "personal") {
   ".ssh/config".source = ../../programs/ssh/config;
 }

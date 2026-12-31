@@ -121,10 +121,15 @@ function look.progress(frame, y, done, total, width, label)
 end
 
 -- Key hints, such as { { "v", "viewed" }, { "?", "all keys" } }. Show about six.
+-- The last one always gets its place, because it leads to the others.
 function look.hints(frame, y, hints)
-  local x = 3
-  for _, hint in ipairs(hints) do
-    if x + rex.text.width(hint[1] .. hint[2]) + 1 <= frame.width then
+  local function width(hint)
+    return rex.text.width(hint[1] .. hint[2]) + 1
+  end
+  local x, last = 3, hints[#hints]
+  for index, hint in ipairs(hints) do
+    local reserved = index < #hints and width(last) + 3 or 0
+    if x + width(hint) + reserved <= frame.width then
       x = frame:print(x, y, style.heading(hint[1]), " ", style.muted(hint[2])) + 3
     end
   end
