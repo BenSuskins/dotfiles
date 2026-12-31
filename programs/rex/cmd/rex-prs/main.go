@@ -14,7 +14,9 @@ import (
 
 func main() {
 	view, title, request, err := parseOptions(os.Args[1:])
-	if err == nil && request.kind != "" {
+	if err == nil && reviewKinds[request.kind] {
+		err = writeReview(context.Background(), os.Stdin, os.Stdout, pullrequests.NewGitHub(view), request)
+	} else if err == nil && request.kind != "" {
 		err = writeJSON(context.Background(), os.Stdout, pullrequests.NewGitHub(view), request)
 	} else if err == nil {
 		err = sdk.Run(context.Background(), title, pullrequests.NewGitHub(view), macoslinks.Actions{})
@@ -27,8 +29,10 @@ func main() {
 
 // jsonRequest selects machine-readable output instead of the dashboard.
 type jsonRequest struct {
-	kind string // Empty, saved, list or details.
-	url  string // The pull request for details.
+	kind string // Empty, saved, list, details or one of reviewKinds.
+	url  string // The pull request, for all but saved and list.
+	head string // The commit, for file and checkout.
+	path string // The file, for file.
 }
 
 func parseOptions(arguments []string) (pullrequests.View, string, jsonRequest, error) {
@@ -36,8 +40,10 @@ func parseOptions(arguments []string) (pullrequests.View, string, jsonRequest, e
 	flags := flag.NewFlagSet("rex-prs", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	viewName := flags.String("view", "mine", "pull request view: mine or review-requested")
-	flags.StringVar(&request.kind, "json", "", "print JSON: saved, list or details")
-	flags.StringVar(&request.url, "url", "", "pull request URL for --json=details")
+	flags.StringVar(&request.kind, "json", "", "print JSON: saved, list, details, files, file, checkout, progress or submit")
+	flags.StringVar(&request.url, "url", "", "pull request URL")
+	flags.StringVar(&request.head, "head", "", "commit for --json=file and --json=checkout")
+	flags.StringVar(&request.path, "path", "", "file for --json=file")
 	if err := flags.Parse(arguments); err != nil {
 		return 0, "", request, err
 	}

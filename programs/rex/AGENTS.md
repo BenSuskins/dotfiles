@@ -25,12 +25,25 @@ Read [the SDK contract](sdk/plugin.go) for the content and action types.
 
 ## Custom blocks (trial)
 
-[blocks/pull_requests.lua](blocks/pull_requests.lua) draws the review list as a
-Rex custom block. It needs Rex 1.1.0, whose block API is a preview with no
-documentation. `rex-prs --json=saved|list|details` supplies its data.
+The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
+`rex-prs --json=...` supplies their data and does their work on GitHub.
+
+- [blocks/pull_requests.lua](blocks/pull_requests.lua) draws the review list.
+- [blocks/review_files.lua](blocks/review_files.lua) draws every changed file of
+  one pull request, and sends the review.
+- [blocks/rex_prs_shared.lua](blocks/rex_prs_shared.lua) runs the commands of
+  both.
+- [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, cards, key hints
+  and other parts that give every block the same look. Use it for new blocks.
+- [review_palette.lua](review_palette.lua) adds the command palette actions. It
+  runs with `init.lua`, not in the block process.
+
+Rules for a block:
 
 - Never call `rex.exec` in a block callback. It holds up the block's keys and
-  redraws until the command exits. Use the module-level pump in that file.
+  redraws until the command exits. Use `shared.run` or `shared.fetch`.
+- Do not call Rex from a `fetch` callback, because 1.1.0-preview.2 cannot pause
+  there. Use `self:after(0, ...)`.
 - `rex config check` validates the entry. `rex server logs` shows Lua errors and
   names any field Rex does not know.
 - `rex config reload` restarts the plugin and keeps its open blocks.

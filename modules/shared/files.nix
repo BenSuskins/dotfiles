@@ -48,10 +48,26 @@ in
         category = "repos",
         flavor = "com.bensuskins.dotfiles.review",
       }
+      plugins.register {
+        name = "quick_look_reviews",
+        title = "Quick Look: Pull Requests to Review",
+        category = "repos",
+        keywords = "pr github",
+        flavor = "com.bensuskins.dotfiles.review",
+        options = { quick = true },
+        floating = true,
+      }
+      dofile("${../../programs/rex/review_palette.lua}").register {
+        command = "${rexPrs}/bin/rex-prs",
+        bounds = plugins.quick_look_bounds,
+      }
     end
   '';
   # Rex loads block modules from the directory that holds init.lua.
   ".config/rex/pull_requests.lua".source = ../../programs/rex/blocks/pull_requests.lua;
+  ".config/rex/review_files.lua".source = ../../programs/rex/blocks/review_files.lua;
+  ".config/rex/rex_look.lua".source = ../../programs/rex/blocks/rex_look.lua;
+  ".config/rex/rex_prs_shared.lua".source = ../../programs/rex/blocks/rex_prs_shared.lua;
 
   "Library/Application Support/com.mitchellh.ghostty" = {
     source = ../../programs/ghostty;

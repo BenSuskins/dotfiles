@@ -1,5 +1,7 @@
 local plugins = {}
 
+plugins.quick_look_bounds = { 0.08, 0.06, 0.84, 0.88 }
+
 function plugins.register(plugin)
   local function toggle(context)
     local session = assert(context.session_id, "Open a local Rex session first")
@@ -14,7 +16,7 @@ function plugins.register(plugin)
     end
 
     -- A plugin is a custom block (flavor) or a program in a terminal (command).
-    local layout = plugin.flavor and rex.layout.block { flavor = plugin.flavor }
+    local layout = plugin.flavor and rex.layout.block { flavor = plugin.flavor, options = plugin.options }
       or rex.layout.block {
         flavor = "com.superlogical.terminal.shell",
         options = {
@@ -22,6 +24,16 @@ function plugins.register(plugin)
           shell = "none",
         },
       }
+    if plugin.floating then
+      -- The layout holds the label, so the next toggle finds this block.
+      layout.block.label = plugin.name
+      return assert(rex.session.new_layer {
+        session_id = session,
+        bounds = plugins.quick_look_bounds,
+        focus = true,
+        layout = layout,
+      })
+    end
     local split = assert(rex.session.new_split {
       session_id = session,
       anchor_id = context.block_id,
@@ -47,9 +59,12 @@ function plugins.register(plugin)
     name = plugin.name,
     title = plugin.title,
     category = plugin.category or "plugins",
+    keywords = plugin.keywords,
     run = toggle,
   }
-  rex.bind(plugin.shortcut, plugin.name)
+  if plugin.shortcut then
+    rex.bind(plugin.shortcut, plugin.name)
+  end
 end
 
 return plugins
