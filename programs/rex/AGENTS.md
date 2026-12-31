@@ -22,3 +22,15 @@ Each plugin owns its data source and runs as a standalone executable.
    check that the Rex shortcut opens and closes its split.
 
 Read [the SDK contract](sdk/plugin.go) for the content and action types.
+
+## Custom blocks (trial)
+
+[blocks/pull_requests.lua](blocks/pull_requests.lua) draws the review list as a
+Rex custom block. It needs Rex 1.1.0, whose block API is a preview with no
+documentation. `rex-prs --json=saved|list|details` supplies its data.
+
+- Never call `rex.exec` in a block callback. It holds up the block's keys and
+  redraws until the command exits. Use the module-level pump in that file.
+- `rex config check` validates the entry. `rex server logs` shows Lua errors and
+  names any field Rex does not know.
+- `rex config reload` restarts the plugin and keeps its open blocks.

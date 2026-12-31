@@ -6,6 +6,7 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func renderMarkdown(content string, width int) ([]string, error) {
@@ -46,4 +47,17 @@ func renderMarkdown(content string, width int) ([]string, error) {
 		lines[index] = strings.TrimRight(lines[index], " ")
 	}
 	return lines, nil
+}
+
+// PlainMarkdown renders Markdown as unstyled text for hosts that draw their own
+// interface. Paragraphs stay on one line so the host can wrap them.
+func PlainMarkdown(content string) string {
+	lines, err := renderMarkdown(content, 4096)
+	if err != nil {
+		return content
+	}
+	for index, line := range lines {
+		lines[index] = strings.TrimRight(ansi.Strip(line), " ")
+	}
+	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }

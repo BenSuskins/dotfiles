@@ -13,13 +13,15 @@ function plugins.register(plugin)
       end
     end
 
-    local layout = rex.layout.block {
-      flavor = "com.superlogical.terminal.shell",
-      options = {
-        command = plugin.command,
-        shell = "none",
-      },
-    }
+    -- A plugin is a custom block (flavor) or a program in a terminal (command).
+    local layout = plugin.flavor and rex.layout.block { flavor = plugin.flavor }
+      or rex.layout.block {
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          command = plugin.command,
+          shell = "none",
+        },
+      }
     local split = assert(rex.session.new_split {
       session_id = session,
       anchor_id = context.block_id,
