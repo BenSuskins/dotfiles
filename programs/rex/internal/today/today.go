@@ -213,16 +213,24 @@ func issueItem(issue linear.Issue, pull *sdk.Item, agent *claude.Thread, now tim
 			group, alert, tone = needsYou, problem, problemTone
 		}
 	}
-	if agent != nil && agentStates[agent.State] != "" {
-		item.Subtitle += " · " + agentStates[agent.State]
-		card += " · " + agentStates[agent.State]
+	if state, known := agentStates[cmp.Or(agent, &claude.Thread{}).State]; known && issue.State.Type != "completed" {
+		switch {
+		case alert != "":
+			item.Subtitle += " · " + state.text
+			card += " · " + state.text
+		case state.finished && pull == nil:
+			// Nobody but the person can take it further.
+			group, alert, tone = needsYou, state.text, state.tone
+		default:
+			alert, tone = state.text, state.tone
+		}
 	}
 	item = withData(item, group, "issue", alert, tone)
 	item.Data["branch"], item.Data["card"] = issue.BranchName, card
 	item.Data["column"] = issue.State.Name
 	item.Data["column_order"] = issue.State.Order()
 	if agent != nil && live(*agent) {
-		item.Data["agent"], item.Data["agent_cwd"] = agent.ID, agent.CWD
+		item.Data["agent"], item.Data["agent_cwd"], item.Data["agent_state"] = agent.ID, agent.CWD, agent.State
 	}
 	if pull != nil {
 		item.Data["pull"], item.Data["pull_title"] = pull.URL, pull.Title
@@ -252,7 +260,7 @@ func pullAlert(pull sdk.Item) (string, sdk.Tone) {
 		return "", sdk.Neutral
 	}
 	var problems []string
-	for _, problem := range [][2]string{{"CI failed", "CI failed"}, {"Changes requested", "changes"}, {"Merge conflicts", "conflicts"}} {
+	for _, problem := range [][2]string{{"CI failed", "CI failed"}, {"Changes requested", "changes requested"}, {"Merge conflicts", "conflicts"}} {
 		if has(pull, problem[0]) {
 			problems = append(problems, problem[1])
 		}

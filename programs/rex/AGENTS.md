@@ -38,8 +38,9 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   (`cmd+alt+i`), with data from `rex-ideas`. See [Ideas](#ideas-trial).
 - [blocks/rex_agents.lua](blocks/rex_agents.lua) gives a row to Claude or to the
   coordinator. See [the two choices](#claude-or-the-coordinator).
-- [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, cards, key hints
+- [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, tones, key hints
   and other parts that give every block the same look. Use it for new blocks.
+- [blocks/rex_cards.lua](blocks/rex_cards.lua) draws the cards and their buttons.
 - [review_palette.lua](review_palette.lua) adds the command palette actions. It
   runs with `init.lua`, not in the block process.
 
@@ -54,6 +55,7 @@ Go loads, caches and changes the data. Lua says what a row holds.
    [blocks/rex_list.lua](blocks/rex_list.lua). The top of that file lists its
    fields. It handles groups, keys, mouse, refresh, details, errors and help.
    [blocks/threads.lua](blocks/threads.lua) is an example without details.
+   See [the look](#the-look-of-a-list) for the tones and the shared keys.
 3. For any other block, use [blocks/rex_kit.lua](blocks/rex_kit.lua) to run
    commands, open tabs and links, and show feedback.
 4. Register it in [the Rex config](../../modules/shared/files.nix) with
@@ -62,6 +64,38 @@ Go loads, caches and changes the data. Lua says what a row holds.
 
 [RexKit](https://github.com/ZBGC/rexkit) needs Rex 1.1.0-preview.4 and brings
 its own look and helper processes, so the blocks do not use it.
+
+### The look of a list
+
+Each item is a quiet solid card. A colored icon gives its state, and the
+line below the title starts with the reason, such as "CI failed". Do not repeat the state anywhere else:
+Ben found bars, filled badges and counts in every color too busy. Only the
+selected card has a colored edge, its time and its buttons.
+Every block uses a color for the same thing:
+
+| Tone       | Color | Meaning                         |
+| ---------- | ----- | ------------------------------- |
+| `negative` | pink  | failed, blocked, or deletes     |
+| `warning`  | yellow | waits for your answer          |
+| `positive` | green | finished or ready               |
+| `info`     | cyan  | in progress, and the main action |
+| `neutral`  | gray  | not started                     |
+
+Give an icon as well, so that nobody depends on the color. The buttons also take
+a click, and replace the key hints of the other actions, which stay in `?`. Cards get space below
+their text when the pane is tall enough.
+
+These keys come with `list.block`:
+
+- `space` ticks an item. An action with `many` then gets all ticked items.
+- `i` opens a box for a new idea, which goes to [Ideas](#ideas-trial). `tab`
+  changes the repository. The plugin's settings need `ideas`.
+- `z` shows the finished items, which are one line until then. Set `fold` on
+  their group.
+- `f` and `b` scroll the details.
+
+Use `list.ask` for any other line of text. `rex.ui.pick` needs the Rex app, and
+`list.pick` does not.
 
 Rules for a block:
 
@@ -132,6 +166,8 @@ steps. [internal/handoff](internal/handoff/handoff.go) finds the repository and
 starts the session. To add them to a block, answer `--json=folders`, `start` and
 `brief` in its data program, and call `agents.actions`.
 
+- With ticked rows, Claude starts a session for each one. The coordinator gets
+  one message for each repository. The person chooses a repository at most once.
 - A row finds its session by the identifier in the session's name: `ENG-12`,
   `IDEA-7` or `shop #42`. Keep it there. If there is a session already, `t` opens it.
 - A pull request opens its session in a tab. Claude reads the pull request and
@@ -147,8 +183,8 @@ starts the session. To add them to a block, answer `--json=folders`, `start` and
 `cmd+alt+i` opens the ideas of the repository that the focused terminal is in.
 [internal/ideas](internal/ideas/store.go) saves the list and finds the threads.
 
-- `t` and `T` take the ticked ideas, or else the selected one.
+- `i` adds an idea from any list, and `e` edits one here. `--json=folders` names
+  the repositories.
 - Threads from before the idea was last sent do not count for it.
-- The line counts compare the worktrees of the threads with the default branch.
 - When you delete an idea, its threads and their work stay.
 - The lists are in `~/.local/state/rex-ideas`, on this Mac only.

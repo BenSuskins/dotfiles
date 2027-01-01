@@ -37,8 +37,6 @@ type Idea struct {
 	Ticked  bool      `json:"ticked"`
 	State   string    `json:"state"`
 	Threads []Thread  `json:"threads"`
-	Added   int       `json:"added"`
-	Removed int       `json:"removed"`
 	Since   time.Time `json:"since"` // Older threads belong to an earlier try.
 }
 
@@ -52,7 +50,7 @@ type Thread struct {
 
 // again forgets the work on the idea.
 func (idea *Idea) again(state string) {
-	idea.State, idea.Threads, idea.Added, idea.Removed = state, []Thread{}, 0, 0
+	idea.State, idea.Threads = state, []Thread{}
 	idea.Ticked, idea.Since = false, time.Now()
 }
 

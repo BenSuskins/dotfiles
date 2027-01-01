@@ -1,20 +1,20 @@
 -- Claude Code background sessions ("threads") as a Rex custom block. It draws
 -- the list and opens threads. claude_threads.lua opens it beside a coordinator.
 
-local look = require("rex_look")
 local kit = require("rex_kit")
 local list = require("rex_list")
-local style = look.style
 
 -- What needs the user comes first.
 local groups = {
-  { label = "Needs you", icon = "●", style = style.warning },
-  { label = "Failed", icon = "×", style = style.negative },
-  { label = "Working", icon = "·", style = style.muted },
-  { label = "Done", icon = "✓", style = style.positive, quiet = true },
-  { label = "Stopped", icon = "−", style = style.muted, quiet = true },
-  { label = "Other", icon = "·", style = style.muted },
+  { label = "Needs you", tone = "warning", count = "need you", one = "needs you" },
+  { label = "Failed", tone = "negative", count = "failed" },
+  { label = "Working", tone = "info" },
+  { label = "Done", tone = "positive", quiet = true, fold = true },
+  { label = "Stopped", tone = "neutral", icon = "−", quiet = true, fold = true },
+  { label = "Other", tone = "neutral", icon = "·" },
 }
+-- What enter does, in the color of the group.
+local buttons = { { "Answer", "warning" }, { "Look", "negative" }, { "Watch" }, { "Open" }, { "Open" }, { "Open" } }
 -- The states that `claude agents --json` documents.
 local group_of_state = { blocked = 1, failed = 2, working = 3, done = 4, stopped = 5 }
 -- On the board, work moves from left to right.
@@ -57,14 +57,15 @@ list.block {
 
   column = function(thread)
     local position = group_of_state[thread.state] or 6
-    return { label = groups[position].label, order = columns[position], style = groups[position].style }
+    return { label = groups[position].label, order = columns[position] }
   end,
 
   row = function(thread)
+    local position = group_of_state[thread.state] or 6
     return {
       title = thread.name or thread.id,
-      alert = waiting_labels[thread.waitingFor],
-      time = age(thread.startedAt),
+      subtitle = age(thread.startedAt),
+      alert = waiting_labels[thread.waitingFor] or groups[position].label,
     }
   end,
 
@@ -95,12 +96,8 @@ list.block {
     end, { timeout = 10 })
   end,
 
-  status = function(self, frame)
-    local waiting = count(self.cache.items, "blocked")
-    local alert = waiting > 0 and "● " .. waiting .. (waiting == 1 and " needs you  " or " need you  ") or ""
-    local folder = self.options.cwd and self.options.cwd:match("([^/]+)/*$") or "All projects"
-    frame:print(3, 2, style.muted(look.fit(folder, frame.width - rex.text.width(alert) - 3)))
-    frame:print_right(2, style.warning(alert))
+  place = function(self)
+    return self.options.cwd and self.options.cwd:match("([^/]+)/*$") or "all projects"
   end,
   progress = function(threads)
     local done = count(threads, "done")
@@ -112,6 +109,10 @@ list.block {
       key = "enter",
       also = "o",
       hint = "open",
+      button = function(thread)
+        local button = buttons[group_of_state[thread.state] or 6]
+        return button[1], button[2]
+      end,
       help = "open it in a tab",
       run = function(self, thread)
         kit.open_thread(self, rex.settings.command, thread.id, thread.name or thread.id, thread.cwd)

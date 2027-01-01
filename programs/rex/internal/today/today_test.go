@@ -115,12 +115,28 @@ func TestThreads(t *testing.T) {
 		{"identifier":"E-2","state":{"name":"Done","type":"completed"},"dueDate":"2026-12-01"}
 	]`)}, now)
 	done, issue := items[1], items[2] // The earliest due date comes first.
-	if issue.Data["agent"] != "a" || issue.Subtitle != "E-1 · Doing · agent waiting" || issue.Data["column"] != "Doing" {
+	if issue.Data["agent"] != "a" || issue.Data["agent_state"] != "blocked" || issue.Data["alert"] != "Claude waiting" || issue.Data["column"] != "Doing" {
 		t.Errorf("issue with an agent = %+v", issue)
 	}
 	// Finished work is only on the board, after work in progress.
 	if done.Data["group"] != "" || done.Data["alert"] != "" || done.Data["column_order"] <= issue.Data["column_order"] {
 		t.Errorf("completed issue = %+v", done)
+	}
+}
+
+func TestFinishedThread(t *testing.T) {
+	found := inputs{
+		threads: []claude.Thread{{ID: "a", Name: "E-1 Fix", State: "done"}},
+		issues:  issues(t, `[{"identifier":"E-1","state":{"name":"Doing","type":"started"}}]`),
+	}
+	item := arrange(found, now)[0]
+	if item.Data["group"] != needsYou || item.Data["alert"] != "Claude finished" {
+		t.Errorf("finished issue = %+v", item)
+	}
+	// What else needs the person wins, and the state moves to the subtitle.
+	found.issues = issues(t, `[{"identifier":"E-1","state":{"name":"Doing","type":"started"},"dueDate":"2000-01-01"}]`)
+	if item := arrange(found, now)[0]; item.Data["alert"] != "overdue" || item.Subtitle != "E-1 · Doing · Claude finished" {
+		t.Errorf("overdue issue = %+v", item)
 	}
 }
 

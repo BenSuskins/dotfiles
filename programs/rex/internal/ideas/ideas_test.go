@@ -159,29 +159,17 @@ func TestTheCoordinatorsThreadsBelongToTheIdea(t *testing.T) {
 		t.Errorf("one thread waits: %+v", got)
 	}
 
-	// One committed change, one that is not, and a new file.
-	write(t, filepath.Join(worktree, "file"), "one\n2\n")
-	run(t, worktree, "git", "commit", "--quiet", "-am", "change")
-	write(t, filepath.Join(worktree, "file"), "one\n2\n3\n")
-	write(t, filepath.Join(worktree, "new"), "a\nb")
 	threads(
 		thread("a1", "IDEA-1 Group shots", "done", worktree),
 		thread("a2", "IDEA-1 Show stacks", "stopped", store.folder),
 	)
-	if got := refreshed(); got.State != done || got.Added != 4 || got.Removed != 1 {
+	if got := refreshed(); got.State != done {
 		t.Errorf("the work is done: %+v", got)
 	}
 
-	// Merged work keeps its numbers, and so does a thread that was removed.
-	run(t, worktree, "git", "add", ".")
-	run(t, worktree, "git", "commit", "--quiet", "-m", "rest")
-	run(t, store.folder, "git", "merge", "--quiet", "stacks")
-	if got := refreshed(); got.Added != 4 || got.Removed != 1 {
-		t.Errorf("after the merge: %+v", got)
-	}
 	old := thread("a1", "IDEA-1 Group shots", "done", worktree)
 	threads()
-	if got := refreshed(); got.State != done || got.Added != 4 {
+	if got := refreshed(); got.State != done {
 		t.Errorf("after its threads were removed: %+v", got)
 	}
 
@@ -242,25 +230,6 @@ func TestSendingToClaude(t *testing.T) {
 	}
 }
 
-func TestChangesLeavesOutTheDefaultBranch(t *testing.T) {
-	store := repository(t)
-	origin, worktree := t.TempDir(), filepath.Join(t.TempDir(), "work")
-	run(t, origin, "git", "clone", "--quiet", "--bare", store.folder, ".")
-	run(t, store.folder, "git", "remote", "add", "origin", origin)
-	run(t, store.folder, "git", "fetch", "--quiet")
-	run(t, store.folder, "git", "remote", "set-head", "origin", "main")
-	run(t, store.folder, "git", "worktree", "add", "--quiet", "-b", "work", worktree)
-	write(t, filepath.Join(store.folder, "theirs"), "1\n2\n3\n")
-	run(t, store.folder, "git", "add", "theirs")
-	run(t, store.folder, "git", "commit", "--quiet", "-m", "theirs")
-	run(t, store.folder, "git", "push", "--quiet", "origin", "main")
-	run(t, worktree, "git", "merge", "--quiet", "origin/main")
-	write(t, filepath.Join(worktree, "mine"), "1\n")
-	if added, removed, err := changes(t.Context(), store.folder, worktree); err != nil || added != 1 || removed != 0 {
-		t.Errorf("changes() = %d, %d, %v, want 1, 0", added, removed, err)
-	}
-}
-
 func TestWriteJSONKeepsTheIdeasWhenClaudeFails(t *testing.T) {
 	store, must := repository(t), must(t)
 	must(store.add("idea"))
@@ -272,5 +241,14 @@ func TestWriteJSONKeepsTheIdeasWhenClaudeFails(t *testing.T) {
 	var got ideasJSON
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil || len(got.Ideas) != 1 || got.Notice == "" {
 		t.Errorf("list = %+v, %v", got, err)
+	}
+}
+
+func TestFolders(t *testing.T) {
+	store := repository(t)
+	var output bytes.Buffer
+	request := Request{Kind: "folders", Workspace: filepath.Dir(store.folder)}
+	if err := WriteJSON(t.Context(), &output, request); err != nil || !strings.Contains(output.String(), store.folder) {
+		t.Errorf("WriteJSON(folders) = %s, %v", output.String(), err)
 	}
 }

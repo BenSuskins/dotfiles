@@ -47,9 +47,13 @@ func threadOf(issue linear.Issue, threads []claude.Thread) *claude.Thread {
 
 func live(thread claude.Thread) bool { return thread.State == "working" || thread.State == "blocked" }
 
-var agentStates = map[string]string{
-	"working": "agent working",
-	"blocked": "agent waiting",
-	"done":    "agent done",
-	"failed":  "agent failed",
+var agentStates = map[string]struct {
+	text     string
+	tone     sdk.Tone
+	finished bool
+}{
+	"working": {"Claude working", sdk.Informational, false},
+	"blocked": {"Claude waiting", sdk.Warning, false},
+	"done":    {"Claude finished", sdk.Positive, true},
+	"failed":  {"Claude failed", sdk.Negative, true},
 }

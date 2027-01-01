@@ -1,11 +1,9 @@
 -- "Pull requests to review" and "My open pull requests" as Rex custom blocks.
 -- Rex 1.1.0 or later. rex-prs loads the data and works on GitHub.
 
-local look = require("rex_look")
 local kit = require("rex_kit")
 local list = require("rex_list")
 local agents = require("rex_agents")
-local style = look.style
 
 local function badges_of(item)
   local labels = {}
@@ -17,7 +15,8 @@ end
 
 local review_files = {
   key = "enter",
-  hint = "review files",
+  hint = "files",
+  button = function() return "Files" end,
   help = "review all its files",
   run = function(self, item)
     if kit.open_review(self, item.title, item.url) and self.options.quick then
@@ -28,6 +27,12 @@ local review_files = {
 
 local claude, coordinator = agents.actions(function(self, who, item)
   agents.give(self, who, agents.pull_request(item.title, item.url))
+end, function(self, who, items)
+  local works = {}
+  for index, item in ipairs(items) do
+    works[index] = agents.pull_request(item.title, item.url)
+  end
+  agents.give_all(self, who, works)
 end)
 
 -- "team/service#42 · updated Dec 6, 19:42" becomes "service #42" and the date.
@@ -43,11 +48,12 @@ end
 -- Short words for what the author has to fix.
 local problems = {
   ["CI failed"] = "CI failed",
-  ["Changes requested"] = "changes",
+  ["Changes requested"] = "changes requested",
   ["Merge conflicts"] = "conflicts",
 }
 
--- view is a view of rex-prs. The rest is for list.block.
+-- view is a view of rex-prs. reason(item) is optional, and replaces the label of
+-- the group on a card. The rest is for list.block.
 local function pull_requests(view, spec)
   local function load(kind)
     return function(self, done)
@@ -57,11 +63,15 @@ local function pull_requests(view, spec)
   spec.noun = "pull request"
   spec.saved, spec.list = load("saved"), load("list")
   spec.every = 120
-  spec.row = spec.row or row
+  spec.row = function(item)
+    local result = row(item)
+    result.alert = spec.reason and spec.reason(item) or spec.groups[spec.group(item)].label
+    return result
+  end
   spec.details = function(self, item, done)
     kit.fetch(self, { "--json=details", "--url=" .. item.url }, done)
   end
-  spec.actions = { review_files, claude, coordinator, list.browser, list.copy }
+  spec.actions = { claude, coordinator, review_files, list.browser, list.copy }
   list.block(spec)
 end
 
@@ -73,10 +83,10 @@ pull_requests("review-requested", {
   empty = "Nothing to review. Enjoy the quiet.",
   -- What the reviewer can act on comes first.
   groups = {
-    { label = "Ready to review", icon = "●", style = style.positive, count = "ready" },
-    { label = "Waiting for CI", icon = "◷", style = style.warning },
-    { label = "CI failing", icon = "×", style = style.negative },
-    { label = "Drafts", icon = "○", style = style.muted },
+    { label = "Ready to review", tone = "positive", icon = "◆", count = "ready" },
+    { label = "Waiting for CI", tone = "info", icon = "◷" },
+    { label = "CI failed", tone = "negative" },
+    { label = "Draft", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -91,12 +101,12 @@ pull_requests("mine", {
   heading = "My pull requests",
   empty = "No open pull requests. All shipped.",
   groups = {
-    { label = "Needs work", icon = "×", style = style.negative, count = "to fix" },
-    { label = "Ready to merge", icon = "●", style = style.positive, count = "ready" },
-    { label = "Waiting for CI", icon = "◷", style = style.warning },
-    { label = "Waiting for review", icon = "◌", style = style.muted },
-    { label = "Status unknown", icon = "·", style = style.muted },
-    { label = "Drafts", icon = "○", style = style.muted },
+    { label = "Needs work", tone = "negative", count = "to fix" },
+    { label = "Ready to merge", tone = "positive" },
+    { label = "Waiting for CI", tone = "info", icon = "◷" },
+    { label = "Waiting for review", tone = "neutral", icon = "◌" },
+    { label = "Status unknown", tone = "neutral", icon = "·" },
+    { label = "Draft", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -112,13 +122,12 @@ pull_requests("mine", {
     -- Without a required review, GitHub reports no decision.
     return (has["Approved"] or has["No review decision"]) and 2 or 4
   end,
-  row = function(item)
-    local result, found = row(item), {}
+  reason = function(item)
+    local found = {}
     for _, badge in ipairs(item.badges) do
       found[#found + 1] = problems[badge.label]
     end
-    result.alert, result.alert_style = table.concat(found, " · "), style.negative
-    return result
+    return not badges_of(item)["Draft"] and #found > 0 and table.concat(found, " · ") or nil
   end,
 })
 

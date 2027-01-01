@@ -1,36 +1,59 @@
--- A whole block that shows a list, with details if the plugin has them. The
--- plugin says what to load and what each row holds. This module does the rest:
--- groups, selection, keys, mouse, refresh, saved lists, errors, help and layout.
+-- A whole block that shows a list of cards, with details if the plugin has them.
+-- The plugin says what to load and what each card holds. This module does the
+-- rest: groups, selection, ticks, keys, mouse, refresh, saved lists, errors,
+-- help, new ideas and layout.
 --
 -- list.block takes these fields. A done callback gets (value) or (nil, error).
 --
 --   name, title, description   as for rex.block_type
 --   heading, noun, empty       the words at the top, "pull request", and the
 --                              text for an empty list
---   groups                     in order, each { label, icon, style }. count is
---                              a word for the top line, and quiet dims the rows
+--   groups                     in order, each { label, tone, icon }. The tone is
+--                              a name in look.tones. count is a word for the
+--                              top line. Give one only to what the person can
+--                              act on. one replaces it for a single item. quiet
+--                              dims the cards, and fold puts them behind one
+--                              line until "z"
 --   group(item)                the position of the item's group
+--   ordered                    keeps the order of the items. Folded groups still
+--                              go last
 --   id(item)                   what identifies an item. Its url, if left out
---   row(item)                  { title, subtitle, alert, alert_style, time }.
---                              Rows with a subtitle take two lines
---   list(self, done)           loads { items, notice, updated_at }
+--   row(item)                  { title, subtitle, alert, alert_tone, time }.
+--                              tone and icon replace those of the group, and
+--                              card is a shorter subtitle for the board. See
+--                              rex_cards.lua
+--   list(self, done)           loads { items, notice, updated_at }. An answer
+--                              without list or error changes nothing
 --   saved(self, done)          optional, the same from the last run
 --   details(self, item, done)  optional, sections as sdk.WriteJSON prints them
 --   every                      optional, seconds between refreshes
---   status(self, frame)        optional, draws the second line of the top
+--   idle(self)                 optional, true to refresh only every fifth time
+--   problem(self)              optional, why the block cannot work
+--   place(self)                optional, a word beside the heading
 --   progress(items)            optional, returns done, total and a label
---   column(item)               optional, returns { label, order, style } to let
---                              "v" show the items as a board. Items that are in
---                              no group appear on the board only
+--   column(item)               optional, returns { label, order } to let "v"
+--                              show the items as a board. Items that are in no
+--                              group appear on the board only
+--   ticked(item), tick(self, item)   optional, if the plugin keeps the ticks
+--   add(self, text)            optional, saves a new idea. Without it, "i" saves
+--                              to the ideas of a repository
 --   actions                    each { key, also, hint, help, run(self, item) }.
 --                              label replaces the key in the help, and an
---                              action without help is left out there
+--                              action without help is left out there. always
+--                              runs it without an item too.
+--                              button(item) returns a label and a tone to put
+--                              the action on the selected card, or nothing if
+--                              it makes no sense there. applies(item) says the
+--                              same for an action without a button.
+--                              many(self, items) makes ticks possible, and takes
+--                              the ticked items. send is its label then
 --
 -- An action that changed an item calls list.changed(self) to show it.
 
 local look = require("rex_look")
 local kit = require("rex_kit")
 local board = require("rex_board")
+local cards = require("rex_cards")
 local style, fit = look.style, look.fit
 
 local list = {}
@@ -40,6 +63,7 @@ local wide = 110 -- Columns needed to place details beside the list.
 local top_height = 3
 
 local icons = { positive = "✓", warning = "◷", negative = "×", info = "◌", neutral = "·" }
+local feedback_icons = { [style.positive] = "✓ ", [style.negative] = "× ", [style.warning] = "● " }
 
 -- For items that have a title and a url.
 list.browser = {
@@ -71,10 +95,114 @@ function list.pick(self, title, options, enter, done)
   }
 end
 
+-- Asks the person for a line of text. input holds:
+--
+--   title, text    the words on the box, and the text to start with
+--   place()        optional, a word at the right, such as where it goes
+--   hint           what enter does
+--   tab, tab_hint  optional, what tab does
+--   save(text)     gets the text, unless it is empty
+function list.ask(self, input)
+  input.field = rex.tui.field { text = input.text or "" }
+  self.cache.input = input
+end
+
+-- New ideas ------------------------------------------------------------------
+
+-- The repository that a new idea is for: the one of the block, or else the last
+-- one that the person chose.
+local function idea_folder(self)
+  local path = self.options.cwd or self.state.idea_folder
+  return path and { path = path, name = path:match("([^/]+)/*$") or path }
+end
+
+local function choose_idea_folder(self, done)
+  local command = kit.argv(rex.settings.ideas, { "--json=folders" })
+  kit.json(self, command, function(folders, err)
+    if not folders then
+      return kit.fail(self, "Could not list the repositories", err)
+    end
+    local options = {}
+    for index, folder in ipairs(folders) do
+      options[index] = { label = folder.name, value = folder }
+    end
+    list.pick(self, "Which repository is the idea for?", options, "choose", function(folder)
+      self.state.idea_folder = folder.path
+      done()
+    end)
+  end)
+end
+
+local ask_idea
+
+local function save_idea(self, text)
+  local folder = idea_folder(self)
+  if not folder then
+    return choose_idea_folder(self, function() save_idea(self, text) end)
+  end
+  local command = kit.argv(rex.settings.ideas, { "--json=add", "--folder=" .. folder.path, "--text=" .. text })
+  kit.json(self, command, function(saved, err)
+    if saved then
+      kit.say(self, "Saved to the ideas of " .. folder.name)
+    else
+      kit.fail(self, "Could not save the idea", err)
+      ask_idea(self, text) -- Nobody should have to type it again.
+    end
+  end, { keep = true })
+end
+
+function ask_idea(self, text)
+  local own = self.cache.spec.add
+  list.ask(self, {
+    title = "New idea",
+    text = text,
+    hint = "save",
+    place = function()
+      local folder = idea_folder(self)
+      return folder and "→ " .. folder.name or ""
+    end,
+    save = function(written) (own or save_idea)(self, written) end,
+    tab_hint = not self.options.cwd and "repository" or nil,
+    tab = not self.options.cwd and function(written)
+      choose_idea_folder(self, function() ask_idea(self, written) end)
+    end or nil,
+  })
+end
+
 -- State ----------------------------------------------------------------------
 
 local function selected_item(self)
   return self.cache.items[self.cache.selected]
+end
+
+local function is_ticked(spec, self, item)
+  if spec.ticked then
+    return spec.ticked(item)
+  end
+  return self.cache.ticked[spec.id(item)] == true
+end
+
+local function ticked_items(spec, self)
+  local found = {}
+  for _, item in ipairs(spec.many and self.cache.items or {}) do
+    if is_ticked(spec, self, item) then
+      found[#found + 1] = item
+    end
+  end
+  return found
+end
+
+local function toggle(spec, self, item)
+  if spec.tick then
+    return spec.tick(self, item)
+  end
+  local id = spec.id(item)
+  self.cache.ticked[id] = not self.cache.ticked[id] or nil
+end
+
+-- Forgets the ticks, once their items are on their way.
+function list.untick(self)
+  self.cache.ticked = {}
 end
 
 local function load_details(spec, self, item)
@@ -127,46 +255,69 @@ local function set_board(spec, self, loaded)
   select(spec, self, index)
 end
 
+-- The items in order, and a line for each group that is folded.
 local function set_list(spec, self, loaded)
   local cache = self.cache
   cache.columns = nil
+  cache.counts = {}
+  for _, item in ipairs(loaded.items) do
+    local position = spec.group(item)
+    if position then
+      cache.counts[position] = (cache.counts[position] or 0) + 1
+    end
+  end
   if spec.column and self.state.board then
     return set_board(spec, self, loaded)
   end
-  local ordered, rows, group_of, row_of, index = {}, {}, {}, {}, 1
-  for position, group in ipairs(spec.groups) do
-    local first = true
+  local ordered, entries, group_of, index = {}, {}, {}, 1
+  local function add(item, group)
+    ordered[#ordered + 1] = item
+    group_of[#ordered] = group
+    entries[#entries + 1] = { item = #ordered }
+    if spec.id(item) == self.state.selected then
+      index = #ordered
+    end
+  end
+  if spec.ordered then
     for _, item in ipairs(loaded.items) do
-      if spec.group(item) == position then
-        ordered[#ordered + 1] = item
-        group_of[#ordered] = group
-        if spec.id(item) == self.state.selected then
-          index = #ordered
-        end
-        local row = spec.row(item)
-        if first then
-          if #rows > 0 and rows[#rows].item then
-            rows[#rows + 1] = {}
-          end
-          rows[#rows + 1], first = { heading = group.label }, false
-        end
-        rows[#rows + 1] = { item = #ordered, content = row, title = true }
-        row_of[#ordered] = #rows
-        if row.subtitle then
-          rows[#rows + 1] = { item = #ordered, content = row }
-          rows[#rows + 1] = {}
+      local group = spec.groups[spec.group(item)]
+      if not group.fold then
+        add(item, group)
+      end
+    end
+  end
+  for position, group in ipairs(spec.groups) do
+    if group.fold and cache.counts[position] then
+      local tone = look.tones[group.tone]
+      entries[#entries + 1] = { fold = {
+        tone = group.tone,
+        icon = group.icon or tone.icon,
+        text = cache.counts[position] .. " " .. group.label:lower(),
+        hint = self.state.unfolded and "z hide" or "z show",
+      } }
+    end
+    if group.fold and self.state.unfolded or not group.fold and not spec.ordered then
+      for _, item in ipairs(loaded.items) do
+        if spec.group(item) == position then
+          add(item, group)
         end
       end
     end
   end
-  if #rows > 0 and not rows[#rows].item then
-    rows[#rows] = nil
+  local there, kept = {}, {}
+  for _, item in ipairs(loaded.items) do
+    there[spec.id(item)] = true
   end
+  for id in pairs(cache.ticked) do
+    kept[id] = there[id]
+  end
+  cache.ticked = kept
   cache.items, cache.loaded = ordered, loaded
-  cache.rows, cache.row_of, cache.group_of = rows, row_of, group_of
-  local kept = ordered[index] and spec.id(ordered[index]) == self.state.selected
-  local scroll = kept and cache.scroll or 0
-  select(spec, self, index)
+  cache.entries, cache.group_of = entries, group_of
+  local same = ordered[index] and spec.id(ordered[index]) == self.state.selected
+  local scroll = same and cache.scroll or 0
+  -- When the selected item goes, the next one takes its place.
+  select(spec, self, same and index or math.min(cache.selected, math.max(1, #ordered)))
   cache.scroll = scroll
 end
 
@@ -192,6 +343,12 @@ function refresh(spec, self)
       set_list(spec, self, loaded)
     end
   end)
+end
+
+-- Shows a list that the plugin loaded or changed itself.
+function list.show(self, loaded)
+  self.cache.fresh, self.cache.error = true, nil
+  set_list(self.cache.spec, self, loaded)
 end
 
 -- Draws the items again after an action changed one, and then loads them.
@@ -328,30 +485,33 @@ local function detail_rows(entry, width)
   return rows
 end
 
-local function draw_details(spec, self, frame)
+-- Below the list, the selected card already says what the heading would.
+local function draw_details(spec, self, frame, below)
   local cache, item = self.cache, selected_item(self)
-  local top = 4
+  local top = below and 0 or 4
   cache.page = math.max(1, frame.height - top)
   if not item or frame.height <= top then
     return
   end
   local width, row = frame.width - 4, spec.row(item)
-  frame:print(3, 1, style.heading(fit(row.title, width)))
-  local x = frame:print(3, 2, style.muted(fit(row.subtitle or "", width))) + 3
-  for _, badge in ipairs(item.badges or {}) do
-    local text = icons[badge.tone] .. " " .. badge.label
-    if x + rex.text.width(text) <= frame.width - 1 then
-      x = frame:print(x, 2, style[badge.tone](text)) + 3
+  if not below then
+    frame:print(3, 1, style.heading(fit(row.title, width)))
+    local x = frame:print(3, 2, style.muted(fit(row.subtitle or "", width))) + 3
+    for _, badge in ipairs(item.badges or {}) do
+      local text = icons[badge.tone] .. " " .. badge.label
+      if x + rex.text.width(text) <= frame.width - 1 then
+        x = frame:print(x, 2, style[badge.tone](text)) + 3
+      end
     end
+    look.rule(frame, 3)
   end
-  look.rule(frame, 3)
 
   local entry = cache.details[spec.id(item)]
   if entry and entry.error and not entry.loading then
-    frame:print(3, 4, style.negative(fit("× " .. entry.error, width)))
+    frame:print(3, math.max(1, top), style.negative(fit("× " .. entry.error, width)))
   end
   if not entry or entry.loading and not entry.sections then
-    frame:print(3, 5, style.muted(fit("Loading details…", width)))
+    frame:print(3, top + 1, style.muted(fit("Loading details…", width)))
     return
   elseif not entry.sections then
     return
@@ -374,62 +534,67 @@ local function draw_details(spec, self, frame)
   end
 end
 
--- The alert and the time of a row, as far as they fit beside its text.
-local function draw_notes(frame, y, x, row, group)
-  local alert, time = row.alert or "", row.time or ""
-  local room = frame.width - 1 - x
-  if rex.text.width(alert .. time) + 7 > room then
-    time = ""
-  end
-  if alert ~= "" and room > 6 then
-    frame:print(x + 3, y, (row.alert_style or group.style)(fit(alert, room - 3)))
-  end
-  if time ~= "" then
-    frame:print_right(y, style.muted(time), "  ")
-  end
+-- The cards of the list.
+local function make_card(spec, self, index, on_board)
+  local item, group = self.cache.items[index], self.cache.group_of[index] or { tone = "neutral" }
+  local row = spec.row(item)
+  local alert_tone = row.alert_tone or group.tone
+  return {
+    title = row.title,
+    subtitle = on_board and row.card or row.subtitle,
+    tone = row.tone or group.tone,
+    icon = row.icon or not row.tone and group.icon or nil,
+    reason = (row.alert or "") ~= "" and { row.alert, alert_tone } or nil,
+    time = row.time,
+    quiet = group.quiet,
+    ticked = is_ticked(spec, self, item),
+    selected = index == self.cache.selected,
+  }
 end
 
-local function draw_row(frame, y, line, group, is_selected)
-  local row = line.content
-  if not line.title then
-    local x = frame:print(5, y, style.muted(fit(row.subtitle, frame.width - 6)))
-    return draw_notes(frame, y, x, row, group)
-  end
-  local alert = row.subtitle and "" or row.alert and row.alert .. "  " or ""
-  local time = row.subtitle and "" or row.time or ""
-  local notes = rex.text.width(alert .. time)
-  local title = fit(row.title, frame.width - 6 - (notes > 0 and notes + 2 or 0))
-  frame:print(3, y, group.style(group.icon), " ",
-    is_selected and style.heading(title) or group.quiet and style.muted(title) or title)
-  if notes > 0 then
-    frame:print_right(y, (row.alert_style or group.style)(alert), style.muted(time), "  ")
-  end
-end
-
-local function draw_list(self, frame)
-  local cache = self.cache
-  local rows, at = cache.rows, cache.row_of[cache.selected]
-  -- Keep the selected item near the middle.
-  local first = math.max(1, math.min(at - math.floor(frame.height / 2), #rows - frame.height + 1))
-  cache.list_first = first
-  local from, to
-  for y = 1, math.min(frame.height, #rows - first + 1) do
-    local line = rows[first + y - 1]
-    if line.heading then
-      if y < frame.height then -- A heading at the very end names nothing.
-        frame:print(3, y, style.muted(fit(line.heading, frame.width - 4)))
-      end
-    elseif line.item then
-      local is_selected = line.item == cache.selected
-      if is_selected then
-        from, to = from or y, y
-      end
-      draw_row(frame, y, line, cache.group_of[line.item], is_selected)
+-- The actions on the selected card. The first one is the main one.
+local function buttons_of(spec, item)
+  local buttons = {}
+  for _, action in ipairs(spec.actions) do
+    local label, tone
+    if action.button then
+      label, tone = action.button(item)
+    end
+    if label then
+      buttons[#buttons + 1] = { key = action.key, label = label, tone = tone or #buttons == 0 and "info" or nil }
     end
   end
-  if from then
-    look.select(frame, from, to)
+  return buttons
+end
+
+local function send_choices(spec)
+  local choices = {}
+  for _, action in ipairs(spec.actions) do
+    if action.many then
+      choices[#choices + 1] = { key = action.key, label = action.send, tone = #choices == 0 and "info" or nil }
+    end
   end
+  return choices
+end
+
+-- Buttons are only on the card while nothing is ticked.
+local function make_entries(spec, self)
+  local cache = self.cache
+  for _, entry in ipairs(cache.entries) do
+    if entry.item then
+      entry.card = make_card(spec, self, entry.item)
+      if entry.card.selected and not cache.sending and not cache.input then
+        entry.card.buttons = buttons_of(spec, cache.items[entry.item])
+      end
+    end
+  end
+  return cache.entries
+end
+
+local function draw_list(self, frame, entries)
+  local cache = self.cache
+  cache.rows, cache.card_buttons = cards.draw_list(frame, entries)
+  cache.list_bottom = frame.height
 end
 
 local function draw_empty(spec, self, frame)
@@ -448,71 +613,97 @@ end
 
 local function draw_header(spec, self, frame)
   local cache = self.cache
-  frame:print(3, 1, style.heading(spec.heading))
-  if spec.progress then
-    if #cache.items > 0 and frame.width >= 32 then
-      local done, total, label = spec.progress(cache.items)
+  local all = cache.loaded and cache.loaded.items or {}
+  local x = frame:print(3, 1, style.heading(spec.heading))
+  local place = spec.place and spec.place(self)
+  if place then
+    x = frame:print(x + 2, 1, style.muted(fit(place, math.max(0, frame.width - x - 20))))
+  end
+  if #cache.sending_items > 0 then
+    frame:print_right(1, look.paint(" " .. #cache.sending_items .. " ticked ", look.color.on_neon, look.color.cyan, true), "  ")
+  elseif spec.progress then
+    if #all > 0 and frame.width >= 32 then
+      local done, total, label = spec.progress(all)
       look.progress(frame, 1, done, total, frame.width >= 70 and 16 or frame.width >= 44 and 8 or 0, label)
     end
   elseif frame.width >= 40 then
     local updated = cache.loaded and cache.loaded.updated_at or ""
-    local right = cache.loading and "refreshing…" or updated ~= "" and "updated " .. updated:sub(12, 16) or ""
-    frame:print_right(1, style.muted(right), "  ")
+    frame:print_right(1, style.faint(cache.loading and "refreshing…" or updated:sub(12, 16)), "  ")
   end
 
-  local count = #cache.items
   local notice = cache.loaded and cache.loaded.notice or ""
-  if cache.error and count > 0 then
-    frame:print(3, 2, style.warning(fit("Refresh failed: " .. cache.error, frame.width - 4)))
+  if cache.error and #all > 0 then
+    frame:print(3, 2, style.warning(fit("● Refresh failed: " .. cache.error, frame.width - 4)))
   elseif notice ~= "" then
-    frame:print(3, 2, style.warning(fit(notice, frame.width - 4)))
-  elseif spec.status then
-    spec.status(self, frame)
-  elseif count > 0 then
-    local x = frame:print(3, 2, style.muted(count .. " " .. spec.noun .. (count == 1 and "" or "s")))
-    for _, group in ipairs(spec.groups) do
-      local size = 0
-      for index = 1, count do
-        size = size + (cache.group_of[index] == group and 1 or 0)
-      end
-      local text = size .. " " .. (group.count or "")
-      if group.count and size > 0 and x + rex.text.width(text) + 3 < frame.width then
-        x = frame:print(x + 3, 2, group.style(text))
+    frame:print(3, 2, style.warning(fit("● " .. notice, frame.width - 4)))
+  else
+    -- How many the person can act on. The cards show the rest.
+    x = 3
+    for position, group in ipairs(spec.groups) do
+      local size, tone = cache.counts[position], look.tones[group.tone]
+      local text = size and group.count and (group.icon or tone.icon) .. " " .. size .. " " .. (size == 1 and group.one or group.count)
+      if text and not group.fold and x + rex.text.width(text) <= frame.width - 1 then
+        x = frame:print(x, 2, look.paint(text, tone.color)) + 3
       end
     end
   end
 end
 
--- The keys at the bottom, when nothing else is there.
-local function usual_hints(spec, self)
+-- The keys at the bottom. While the selected card shows its buttons, its other
+-- actions are only in the help.
+local function usual_hints(spec, self, shown)
   local cache = self.cache
-  if #cache.items == 0 then
-    return { { "r", "refresh" }, { "q", "close" } }
+  if cache.sending then
+    return { { "space", "tick" }, { "?", "all keys" } }
   end
   local hints = {}
+  local item = selected_item(self)
+  local none = not item
   for _, action in ipairs(spec.actions) do
-    hints[#hints + 1] = action.hint and { action.key, action.hint }
+    local applies = item and (not action.button or action.button(item)) and (not action.applies or action.applies(item))
+    local is_shown = shown[action.key] or next(shown) and action.key ~= "enter" and not action.many
+    if action.hint and not is_shown and applies then
+      hints[#hints + 1] = { action.key, action.hint }
+    end
   end
-  if spec.column then
+  if spec.many and not none then
+    hints[#hints + 1] = { "space", "tick" }
+  end
+  if spec.add or rex.settings.ideas then
+    hints[#hints + 1] = { "i", "add idea" }
+  end
+  if spec.column and not none then
     hints[#hints + 1] = { "v", cache.columns and "list" or "board" }
   end
-  if not cache.columns then
-    hints[#hints + 1] = spec.details and { "space", "scroll" } or { "r", "refresh" }
+  if none then
+    hints[#hints + 1] = { "r", "refresh" }
   end
-  hints[#hints + 1] = { "?", "all keys" }
+  hints[#hints + 1] = none and { "q", "close" } or { "?", "all keys" }
   return hints
 end
 
-local function draw_footer(self, frame, hints)
-  local cache = self.cache
-  if cache.picker then
-    look.hints(frame, 1, cache.picker.hints, frame.height > 1 and 2 or 1)
-  elseif cache.helping then
-    look.hints(frame, 1, { { "any key", "back" } })
-  elseif cache.feedback then
-    frame:print(3, 1, cache.feedback.style(fit(cache.feedback.text, frame.width - 3)))
-  else
-    look.hints(frame, 1, hints, frame.height > 1 and 2 or 1)
+local function draw_input(self, frame)
+  local input = self.cache.input
+  local width = frame.width - 4
+  look.card(frame, 3, 1, width, "top", input.title, true)
+  look.card(frame, 3, 2, width, "middle", "", true)
+  look.card(frame, 3, 3, width, "bottom", nil, true)
+  local place = input.place and input.place() or ""
+  local room = math.floor(width / 3)
+  place = fit(place, room)
+  local right = rex.text.width(place)
+  frame:print(3 + width - 2 - right, 2, style.muted(place))
+  local _, field = frame:row(2):cut_left(4)
+  field = field:cut_right(right > 0 and right + 5 or 4)
+  field:field(input.field)
+end
+
+-- Moves hits from a part of the frame to the whole one.
+local function keep_hits(self, hits, top, left)
+  for _, hit in ipairs(hits) do
+    self.cache.buttons[#self.cache.buttons + 1] = {
+      from = hit.from + left, to = hit.to + left, top = hit.top + top, bottom = hit.bottom + top, key = hit.key,
+    }
   end
 end
 
@@ -521,45 +712,98 @@ local function draw(spec, self, frame)
   if frame.width < 20 or frame.height < 8 then
     return
   end
+  cache.buttons, cache.rows, cache.card_buttons, cache.list_width = {}, nil, {}, frame.width
+  cache.sending_items = ticked_items(spec, self)
+  cache.sending = #cache.sending_items > 0
   local header, body = frame:cut_top(top_height)
+  local plain = cache.picker or cache.helping or cache.input
+  local item = selected_item(self)
+
+  -- What the buttons show does not need a hint too.
+  local is_wide = spec.details and frame.width >= wide
+  local list_width = is_wide and math.floor(frame.width * 0.38) or frame.width
+  local shown, choices = {}, {}
+  if cache.sending then
+    choices = send_choices(spec)
+  end
+  local on_card = item and not cache.sending and not cache.columns and buttons_of(spec, item) or {}
+  for _, pill in ipairs(cards.pills(cache.sending and choices or on_card, cards.pill_room(list_width - 4))) do
+    shown[pill.key] = true
+  end
+
+  local hints = usual_hints(spec, self, shown)
+  if cache.picker then
+    hints = cache.picker.hints
+  elseif cache.helping then
+    hints = { { "any key", "back" } }
+  elseif cache.input then
+    local input = cache.input
+    hints = { { "enter", input.hint }, input.tab and { "tab", input.tab_hint } or nil }
+    hints[#hints + 1] = { "esc", "cancel" }
+  end
   -- A narrow pane gets a second row of keys, if the list can spare it.
-  local hints = usual_hints(spec, self)
   local most = frame.height >= 20 and 2 or 1
-  local content, footer = body:cut_bottom(1 + look.hint_height(hints, frame.width, most))
+  local hint_rows = look.hint_height(hints, frame.width, most)
+  local extra = cache.input and 4 or cache.sending and not plain and cards.send_height(choices, frame.width, frame.height) or 0
+  local content, footer = body:cut_bottom(1 + extra + hint_rows)
   local _
   _, footer = footer:cut_top(1)
   draw_header(spec, self, header)
-  draw_footer(self, footer, hints)
+  local footer_top = frame.height - extra - hint_rows
+  if extra > 0 then
+    local above
+    above, footer = footer:cut_top(extra)
+    if cache.input then
+      draw_input(self, above)
+    else
+      above = above:cut_top(extra == 5 and 5 or 2)
+      keep_hits(self, cards.draw_send(above, "Send " .. #cache.sending_items .. " ticked to", choices), footer_top, 0)
+    end
+  end
+  if cache.feedback and not plain then
+    local feedback = cache.feedback
+    local text = (feedback_icons[feedback.style] or "") .. feedback.text
+    for y, line in ipairs(rex.text.wrap(text, frame.width - 4)) do
+      if y <= footer.height then
+        frame:print(3, frame.height - footer.height + y, feedback.style(line))
+      end
+    end
+  else
+    look.hints(footer, 1, hints, most)
+  end
 
-  cache.list_width, cache.list_height = frame.width, content.height
   if cache.picker then
     board.draw_picker(cache.picker, content)
   elseif cache.helping then
     look.help(content, spec.help)
-  elseif #cache.items == 0 then
+  elseif cache.columns and #cache.items > 0 then
+    board.draw(self, content, function(index) return make_card(spec, self, index, true) end)
+  elseif cache.columns or #(cache.entries or {}) == 0 then
     draw_empty(spec, self, content)
-  elseif cache.columns then
-    board.draw(self, content, spec.row)
-  elseif not spec.details or content.height < 14 and frame.width < wide then
-    -- There is no room for useful details, so the list gets the whole pane.
-    draw_list(self, content)
-  elseif frame.width >= wide then
-    cache.list_width = math.floor(frame.width * 0.38)
-    local left, divider, details
-    left, details = content:cut_left(cache.list_width)
-    divider, details = details:cut_left(1)
-    look.divider(divider)
-    draw_list(self, left)
-    draw_details(spec, self, details)
   else
-    -- Give the list what it needs, up to half of the pane.
-    cache.list_height = math.min(#cache.rows, math.floor(content.height / 2))
-    local above, gap, details
-    above, details = content:cut_top(cache.list_height)
-    gap, details = details:cut_top(2)
-    look.rule(gap, 2)
-    draw_list(self, above)
-    draw_details(spec, self, details)
+    local entries = make_entries(spec, self)
+    if is_wide then
+      cache.list_width = list_width
+      local left, divider, details
+      left, details = content:cut_left(cache.list_width)
+      divider, details = details:cut_left(1)
+      look.divider(divider)
+      draw_list(self, left, entries)
+      draw_details(spec, self, details)
+    elseif not spec.details or content.height < 24 then
+      -- There is no room for useful details, so the list gets the whole pane.
+      draw_list(self, content, entries)
+    else
+      -- Give the list what it needs, up to 70% of the pane.
+      local height = cards.list_height(entries, content.width, math.floor(content.height * 0.7))
+      local above, gap, details
+      above, details = content:cut_top(height)
+      gap, details = details:cut_top(2)
+      look.rule(gap, 2)
+      draw_list(self, above, entries)
+      draw_details(spec, self, details, true)
+    end
+    keep_hits(self, cache.card_buttons, top_height, 0)
   end
 end
 
@@ -586,6 +830,11 @@ local function build_keys(spec)
     home = function(self) select(spec, self, 1) end,
     ["end"] = function(self) select(spec, self, #self.cache.items) end,
     r = function(self) refresh(spec, self) end,
+    i = function(self)
+      if spec.add or rex.settings.ideas then
+        ask_idea(self)
+      end
+    end,
     ["?"] = function(self) self.cache.helping = true end,
     q = function(self) self:close() end,
     esc = function(self)
@@ -609,14 +858,40 @@ local function build_keys(spec)
     help("← →", "change the column on the board")
   end
   if spec.details then
-    keys.space, keys.b = scroll(1), scroll(-1)
-    help("space b", "scroll the details")
+    keys.f, keys.b = scroll(1), scroll(-1)
+    help("f b", "scroll the details")
+  end
+  for _, group in ipairs(spec.groups) do
+    if group.fold and not keys.z then
+      keys.z = function(self)
+        self.state.unfolded = not self.state.unfolded
+        if self.cache.loaded then
+          set_list(spec, self, self.cache.loaded)
+        end
+      end
+      help("z", "show or hide finished work")
+    end
+  end
+  if spec.many then
+    keys.space = function(self)
+      local item = selected_item(self)
+      if item then
+        toggle(spec, self, item)
+      end
+    end
+    keys[" "] = keys.space -- Its name in some versions of Rex.
+    help("space", "tick it, to send several together")
+  end
+  if spec.add or rex.settings.ideas then
+    help("i", "write down an idea")
   end
   help()
   for _, action in ipairs(spec.actions) do
     local function run(self)
-      local item = selected_item(self)
-      if item then
+      local item, chosen = selected_item(self), action.many and ticked_items(spec, self) or {}
+      if #chosen > 0 then
+        action.many(self, chosen)
+      elseif item or action.always then
         action.run(self, item)
       end
     end
@@ -633,28 +908,36 @@ local function build_keys(spec)
   help("q", "close")
   keys.k, keys.j = keys.up, keys.down
   keys.h, keys.l = keys.left, keys.right
-  keys.pagedown, keys.pageup = keys.space, keys.b
+  keys.pagedown, keys.pageup = keys.f, keys.b
   keys["shift+/"] = keys["?"] -- Its name before 1.1.0-preview.4.
   return keys
 end
 
 local function mouse(spec, self, event)
   local cache = self.cache
-  if cache.helping or cache.picker or #cache.items == 0 then
+  if cache.helping or cache.picker or cache.input then
     return
+  end
+  if event.kind == "press" then
+    for _, button in ipairs(cache.buttons or {}) do
+      if event.x >= button.from and event.x <= button.to and event.y >= button.top and event.y <= button.bottom then
+        cache.feedback = nil
+        return cache.keys[button.key](self)
+      end
+    end
   end
   local y = event.y - top_height
   if cache.columns then
     local index = event.kind == "press" and board.card_at(self, event.x, y)
-      or event.kind == "wheel" and board.below(cache.columns, cache.selected, event.dy > 0 and 1 or -1)
+      or event.kind == "wheel" and #cache.items > 0 and board.below(cache.columns, cache.selected, event.dy > 0 and 1 or -1)
     if index then
       select(spec, self, index)
     end
     return
-  elseif not cache.list_first then
+  elseif not cache.rows then
     return
   end
-  local in_list = event.x <= cache.list_width and y <= cache.list_height
+  local in_list = event.x <= cache.list_width and y <= cache.list_bottom
   if event.kind == "wheel" then
     local by = event.dy > 0 and 1 or -1
     if in_list then
@@ -662,10 +945,16 @@ local function mouse(spec, self, event)
     else
       cache.scroll = math.max(0, cache.scroll + by * 3)
     end
-  elseif event.kind == "press" and in_list and y > 0 then
-    local row = cache.rows[cache.list_first + y - 1]
-    if row and row.item then
-      select(spec, self, row.item)
+  elseif event.kind == "press" and in_list then
+    local entry = cache.rows[y]
+    if entry and entry.fold then
+      cache.keys.z(self)
+    elseif entry and entry.item then
+      select(spec, self, entry.item)
+      -- The mark of a card ticks it.
+      if spec.many and event.x <= 6 then
+        toggle(spec, self, cache.items[entry.item])
+      end
     end
   end
 end
@@ -673,6 +962,9 @@ end
 -- Declares the block. See the top of this file for the fields.
 function list.block(spec)
   spec.id = spec.id or function(item) return item.url end
+  for _, action in ipairs(spec.actions) do
+    spec.many = spec.many or action.many ~= nil
+  end
   local keys, open = build_keys(spec), {}
 
   rex.block_type {
@@ -684,8 +976,14 @@ function list.block(spec)
     create = function(self)
       local cache = self.cache
       cache.spec = spec
-      cache.items, cache.details = {}, {}
+      cache.keys = keys
+      cache.items, cache.details, cache.ticked, cache.counts = {}, {}, {}, {}
       cache.selected, cache.scroll, cache.page = 1, 0, 1
+      cache.sending_items = {}
+      cache.error = spec.problem and spec.problem(self)
+      if cache.error then
+        return
+      end
       open[self.id] = self
       if spec.saved then
         spec.saved(self, function(loaded)
@@ -705,7 +1003,23 @@ function list.block(spec)
 
     key = function(self, event)
       local cache = self.cache
-      if cache.picker then
+      if cache.input then
+        local input = cache.input
+        cache.feedback = nil
+        if event.key == "esc" then
+          cache.input = nil
+        elseif event.key == "enter" or event.key == "tab" and input.tab then
+          local text = input.field.text:gsub("^%s+", ""):gsub("%s+$", "")
+          cache.input = nil
+          if event.key == "tab" then
+            input.tab(text)
+          elseif text ~= "" then
+            input.save(text)
+          end
+        else
+          input.field:key(event)
+        end
+      elseif cache.picker then
         cache.feedback = nil
         board.picker_key(self, event.key)
       elseif cache.helping then
@@ -719,14 +1033,31 @@ function list.block(spec)
       end
     end,
 
-    on = { mouse = function(self, event) mouse(spec, self, event) end },
+    on = {
+      mouse = function(self, event)
+        mouse(spec, self, event)
+        if not self.cache.closed then
+          self:redraw()
+        end
+      end,
+      paste = function(self, event)
+        if self.cache.input then
+          self.cache.input.field:insert((event.text:gsub("%s*[\r\n]+%s*", " ")))
+          self:redraw()
+        end
+      end,
+    },
     draw = function(self, frame) draw(spec, self, frame) end,
   }
 
   if spec.every then
+    local turn = 0
     rex.every(spec.every, function()
+      turn = turn + 1
       for _, self in pairs(open) do
-        refresh(spec, self)
+        if turn % 5 == 0 or not (spec.idle and spec.idle(self)) then
+          refresh(spec, self)
+        end
       end
     end)
   end

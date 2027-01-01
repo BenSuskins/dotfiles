@@ -96,7 +96,12 @@ end
 -- Runs the data program with these arguments and calls done(value) with the
 -- JSON that it prints, or done(nil, error).
 function kit.fetch(self, arguments, done, options)
-  kit.run(self, kit.argv(command, arguments), function(output, err)
+  kit.json(self, kit.argv(command, arguments), done, options)
+end
+
+-- The same for any command that prints JSON.
+function kit.json(self, argv, done, options)
+  kit.run(self, argv, function(output, err)
     if not output then
       return done(nil, err)
     end
@@ -104,7 +109,7 @@ function kit.fetch(self, arguments, done, options)
     if ok and type(value) == "table" then
       done(value)
     else
-      done(nil, command[1]:match("[^/]+$") .. " returned invalid JSON")
+      done(nil, argv[1]:match("[^/]+$") .. " returned invalid JSON")
     end
   end, options)
 end

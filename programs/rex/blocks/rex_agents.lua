@@ -18,8 +18,8 @@ local agents = {}
 -- In the order that every block shows them. also is the key's name in some
 -- versions of Rex.
 agents.choices = {
-  { who = "claude", key = "t", label = "Claude", help = "give it to Claude, in a session of its own" },
-  { who = "coordinator", key = "T", also = "shift+t", label = "coordinator", help = "give it to the coordinator of its repository" },
+  { who = "claude", key = "t", label = "Claude", button = "Claude", help = "give it to Claude, in a session of its own" },
+  { who = "coordinator", key = "T", also = "shift+t", label = "coordinator", button = "Coordinator", help = "give it to the coordinator of its repository" },
 }
 
 local function start(self, work, folder)
@@ -69,6 +69,27 @@ local function tell(self, work, folder)
   end, { timeout = 60 })
 end
 
+local function choose(self, who, what, folders, done)
+  self.cache.feedback = nil
+  local options = {}
+  for index, folder in ipairs(folders) do
+    options[index] = { label = folder.name, value = folder }
+  end
+  local name = who == "claude" and "Claude" or "the coordinator"
+  list.pick(self, "Where should " .. name .. " work on " .. what .. "?", options, "start", done)
+end
+
+local function find_folders(self, work, done)
+  kit.say(self, "Looking for the repository…", look.style.muted)
+  kit.fetch(self, kit.argv(kit.argv({ "--json=folders" }, work.arguments), work.lookup or {}), function(folders, err)
+    if folders then
+      done(folders)
+    else
+      kit.fail(self, "Could not find the repository", err)
+    end
+  end)
+end
+
 -- Gives work to who, "claude" or "coordinator". work holds:
 --
 --   title       what the person sees
@@ -83,22 +104,113 @@ function agents.give(self, who, work)
   if work.folder then
     return run(self, work, work.folder)
   end
-  kit.say(self, "Looking for the repository…", look.style.muted)
-  kit.fetch(self, kit.argv(kit.argv({ "--json=folders" }, work.arguments), work.lookup or {}), function(folders, err)
-    if not folders then
-      return kit.fail(self, "Could not find the repository", err)
-    elseif folders[1].only then
+  find_folders(self, work, function(folders)
+    if folders[1].only then
       return run(self, work, folders[1])
     end
-    self.cache.feedback = nil
-    local options = {}
-    for index, folder in ipairs(folders) do
-      options[index] = { label = folder.name, value = folder }
+    choose(self, who, "“" .. work.title .. "”", folders, function(folder) run(self, work, folder) end)
+  end)
+end
+
+-- Several at once ------------------------------------------------------------
+
+-- Finds the folder of each work, one after another. The person chooses at most
+-- once, for all works that could be anywhere.
+local function place_all(self, who, works, done)
+  local placed, chosen = {}, nil
+  local function next_work()
+    local work = works[#placed + 1]
+    if not work then
+      return done(placed)
     end
-    local name = who == "claude" and "Claude" or "the coordinator"
-    list.pick(self, "Where should " .. name .. " work on “" .. work.title .. "”?", options, "start", function(folder)
-      run(self, work, folder)
+    local function put(folder)
+      placed[#placed + 1] = { work = work, folder = folder }
+      next_work()
+    end
+    find_folders(self, work, function(folders)
+      if folders[1].only or chosen then
+        return put(folders[1].only and folders[1] or chosen)
+      end
+      choose(self, who, "the ticked tickets", folders, function(folder)
+        chosen = folder
+        put(folder)
+      end)
     end)
+  end
+  next_work()
+end
+
+local function start_all(self, placed)
+  local left, failed, problem = #placed, 0, nil
+  kit.say(self, "Starting " .. #placed .. " Claude sessions…", look.style.muted)
+  for _, entry in ipairs(placed) do
+    local arguments = kit.argv({ "--json=start", "--folder=" .. entry.folder.path }, entry.work.arguments)
+    kit.fetch(self, arguments, function(result, err)
+      left = left - 1
+      if not result then
+        failed, problem = failed + 1, err
+      end
+      if left > 0 then
+        return
+      elseif failed > 0 then
+        kit.fail(self, failed .. " of " .. #placed .. " did not start", problem)
+      else
+        kit.say(self, "Claude started on all " .. #placed)
+      end
+    end, { timeout = 240, keep = true })
+  end
+end
+
+-- Each repository has its own coordinator, which gets one message.
+local function tell_all(self, placed)
+  local folders, by_path, left, problem = {}, {}, #placed, nil
+  kit.say(self, "Preparing them for the coordinator…", look.style.muted)
+  for index, entry in ipairs(placed) do
+    local group = by_path[entry.folder.path]
+    if not group then
+      group = { path = entry.folder.path, briefs = {} }
+      by_path[group.path] = group
+      folders[#folders + 1] = group
+    end
+    local arguments = kit.argv({ "--json=brief", "--folder=" .. group.path }, entry.work.arguments)
+    kit.fetch(self, arguments, function(result, err)
+      left, problem = left - 1, problem or err
+      group.briefs[index] = result and result.brief
+      if left > 0 then
+        return
+      elseif problem then
+        return kit.fail(self, "Could not prepare them", problem)
+      end
+      self:after(0, function()
+        local settings = { claude = rex.settings.claude, instructions = rex.settings.coordinator }
+        for _, folder in ipairs(folders) do
+          local texts = {}
+          for position = 1, #placed do
+            texts[#texts + 1] = folder.briefs[position]
+          end
+          if not kit.tell_coordinator(self, settings, folder.path, table.concat(texts, "\n\n---\n\n")) then
+            break
+          end
+        end
+        self:redraw()
+      end)
+    end, { timeout = 60 })
+  end
+end
+
+-- Gives several works at once. Claude gets a session for each of them.
+function agents.give_all(self, who, works)
+  if #works == 1 then
+    list.untick(self)
+    return agents.give(self, who, works[1])
+  end
+  place_all(self, who, works, function(placed)
+    list.untick(self)
+    if who == "claude" then
+      start_all(self, placed)
+    else
+      tell_all(self, placed)
+    end
   end)
 end
 
@@ -107,8 +219,11 @@ function agents.pull_request(title, url)
   return { title = title, arguments = { "--url=" .. url }, talk = true }
 end
 
--- The two actions of a list block. give(self, who, item) handles a key.
-function agents.actions(give)
+-- The two actions of a list block. give(self, who, item) handles a key, and
+-- give_all(self, who, items) the same key with ticked items. button(who, item)
+-- is optional, and returns another label and tone for the button, or false for
+-- no button.
+function agents.actions(give, give_all, button)
   local actions = {}
   for index, choice in ipairs(agents.choices) do
     actions[index] = {
@@ -116,7 +231,19 @@ function agents.actions(give)
       also = choice.also,
       hint = choice.label,
       help = choice.help,
+      send = choice.button,
+      button = function(item)
+        local label, tone
+        if button then
+          label, tone = button(choice.who, item)
+        end
+        if label == false then
+          return nil
+        end
+        return label or choice.button, tone
+      end,
       run = function(self, item) give(self, choice.who, item) end,
+      many = function(self, items) give_all(self, choice.who, items) end,
     }
   end
   return actions[1], actions[2]
