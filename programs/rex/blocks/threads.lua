@@ -7,7 +7,7 @@ local list = require("rex_list")
 -- What needs the user comes first.
 local groups = {
   { label = "Needs you", tone = "warning", count = "need you", one = "needs you" },
-  { label = "Failed", tone = "negative" },
+  { label = "Failed", tone = "negative", count = "failed" },
   { label = "Working", tone = "info" },
   { label = "Done", tone = "positive", quiet = true, fold = true },
   { label = "Stopped", tone = "neutral", icon = "−", quiet = true, fold = true },

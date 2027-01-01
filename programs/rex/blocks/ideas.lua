@@ -231,7 +231,7 @@ list.block {
     { label = "Open", tone = "neutral", icon = "□" },
     { label = "With Claude", tone = "info" },
     { label = "Needs you", tone = "warning", count = "need you", one = "needs you" },
-    { label = "Failed", tone = "negative" },
+    { label = "Failed", tone = "negative", count = "failed" },
     { label = "Done", tone = "positive", quiet = true, fold = true },
   },
   group = function(idea) return states[idea.state].group end,

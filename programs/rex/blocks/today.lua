@@ -200,8 +200,8 @@ list.block {
       card = data.card,
       -- What needs the person has the color of the reason.
       tone = data.group == "needs" and data.alert and data.tone or nil,
-      alert = data.alert,
-      alert_tone = data.tone,
+      alert = data.alert or data.group == "review" and "Ready to review" or nil,
+      alert_tone = data.alert and data.tone or nil,
       time = data.time or is_pull and item.subtitle:match("updated (.+)$") or nil,
     }
   end,

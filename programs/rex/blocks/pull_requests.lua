@@ -52,7 +52,8 @@ local problems = {
   ["Merge conflicts"] = "conflicts",
 }
 
--- view is a view of rex-prs. The rest is for list.block.
+-- view is a view of rex-prs. reason(item) is optional, and replaces the label of
+-- the group on a card. The rest is for list.block.
 local function pull_requests(view, spec)
   local function load(kind)
     return function(self, done)
@@ -62,7 +63,11 @@ local function pull_requests(view, spec)
   spec.noun = "pull request"
   spec.saved, spec.list = load("saved"), load("list")
   spec.every = 120
-  spec.row = spec.row or row
+  spec.row = function(item)
+    local result = row(item)
+    result.alert = spec.reason and spec.reason(item) or spec.groups[spec.group(item)].label
+    return result
+  end
   spec.details = function(self, item, done)
     kit.fetch(self, { "--json=details", "--url=" .. item.url }, done)
   end
@@ -78,10 +83,10 @@ pull_requests("review-requested", {
   empty = "Nothing to review. Enjoy the quiet.",
   -- What the reviewer can act on comes first.
   groups = {
-    { label = "Ready to review", tone = "positive", icon = "◆" },
+    { label = "Ready to review", tone = "positive", icon = "◆", count = "ready" },
     { label = "Waiting for CI", tone = "info", icon = "◷" },
-    { label = "CI failing", tone = "negative" },
-    { label = "Drafts", tone = "neutral" },
+    { label = "CI failed", tone = "negative" },
+    { label = "Draft", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -101,7 +106,7 @@ pull_requests("mine", {
     { label = "Waiting for CI", tone = "info", icon = "◷" },
     { label = "Waiting for review", tone = "neutral", icon = "◌" },
     { label = "Status unknown", tone = "neutral", icon = "·" },
-    { label = "Drafts", tone = "neutral" },
+    { label = "Draft", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -117,13 +122,12 @@ pull_requests("mine", {
     -- Without a required review, GitHub reports no decision.
     return (has["Approved"] or has["No review decision"]) and 2 or 4
   end,
-  row = function(item)
-    local result, found = row(item), {}
+  reason = function(item)
+    local found = {}
     for _, badge in ipairs(item.badges) do
       found[#found + 1] = problems[badge.label]
     end
-    result.alert, result.alert_tone = table.concat(found, " · "), "negative"
-    return result
+    return not badges_of(item)["Draft"] and #found > 0 and table.concat(found, " · ") or nil
   end,
 })
 

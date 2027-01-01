@@ -9,9 +9,9 @@
 --   heading, noun, empty       the words at the top, "pull request", and the
 --                              text for an empty list
 --   groups                     in order, each { label, tone, icon }. The tone is
---                              a name in look.tones. count is a word for the top
---                              line, which shows only the warning and negative
---                              groups, and one the same for a single item. quiet
+--                              a name in look.tones. count is a word for the
+--                              top line. Give one only to what the person can
+--                              act on. one replaces it for a single item. quiet
 --                              dims the cards, and fold puts them behind one
 --                              line until "z"
 --   group(item)                the position of the item's group
@@ -637,12 +637,11 @@ local function draw_header(spec, self, frame)
   elseif notice ~= "" then
     frame:print(3, 2, style.warning(fit("● " .. notice, frame.width - 4)))
   else
-    -- How many need the person. The cards show the rest.
+    -- How many the person can act on. The cards show the rest.
     x = 3
     for position, group in ipairs(spec.groups) do
       local size, tone = cache.counts[position], look.tones[group.tone]
-      local urgent = group.tone == "warning" or group.tone == "negative"
-      local text = size and urgent and (group.icon or tone.icon) .. " " .. size .. " " .. (size == 1 and group.one or group.count or group.label:lower())
+      local text = size and group.count and (group.icon or tone.icon) .. " " .. size .. " " .. (size == 1 and group.one or group.count)
       if text and not group.fold and x + rex.text.width(text) <= frame.width - 1 then
         x = frame:print(x, 2, look.paint(text, tone.color)) + 3
       end
