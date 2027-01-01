@@ -205,6 +205,22 @@ function kit.open_thread(self, claude, id, name, cwd)
   return opened
 end
 
+-- Goes to the open block with this label. Returns nil if there is none.
+function kit.focus(self, label)
+  return kit.with_session(self, function(session_id, blocks)
+    for _, block in ipairs(blocks) do
+      if block.label == label and block.placement ~= "detached" then
+        return rex.call("session.focus_block", { session_id = session_id, block_id = block.block_id })
+      end
+    end
+  end)
+end
+
+-- The label of a folder's coordinator.
+function kit.coordinator_label(folder)
+  return "coordinator " .. (folder:match("([^/]+)/*$") or folder)
+end
+
 -- Gives text to the coordinator of a folder. An open one gets it as a draft, so
 -- the text cannot answer a question that Claude is asking. Otherwise this opens
 -- one, with its threads beside it, that starts on the text. claude_threads.lua
@@ -213,7 +229,7 @@ function kit.tell_coordinator(self, options, folder, text)
   local name = folder:match("([^/]+)/*$") or folder
   local result, err = kit.with_session(self, function(session_id, blocks)
     for _, block in ipairs(blocks) do
-      if block.label == "coordinator " .. name and block.placement ~= "detached" then
+      if block.label == kit.coordinator_label(folder) and block.placement ~= "detached" then
         local target = { session_id = session_id, block_id = block.block_id }
         local sent, problem = rex.call("block.event", {
           session_id = session_id,
@@ -247,7 +263,7 @@ function kit.tell_coordinator(self, options, folder, text)
       return nil, problem
     end
     local coordinator = window.block_ids[1]
-    rex.session.set_block_label { session_id = session_id, block_id = coordinator, label = "coordinator " .. name }
+    rex.session.set_block_label { session_id = session_id, block_id = coordinator, label = kit.coordinator_label(folder) }
     local split = rex.session.new_split {
       session_id = session_id,
       anchor_id = coordinator,

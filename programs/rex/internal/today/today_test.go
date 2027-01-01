@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/linear"
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
@@ -96,14 +97,14 @@ func TestArrangeJoinsPullRequests(t *testing.T) {
 }
 
 func TestThreads(t *testing.T) {
-	threads, err := parseThreads([]byte(`[
+	threads, err := claude.ParseThreads([]byte(`[
 		{"id":"old","name":"E-1 Fix","kind":"background","state":"done","startedAt":1},
 		{"id":"a","name":"E-1 Fix again","kind":"background","state":"blocked","waitingFor":"input needed","cwd":"/src/shop/.claude/worktrees/x","startedAt":2},
 		{"id":"b","name":"E-12 Other","kind":"background","state":"working","startedAt":3},
 		{"id":"c","kind":"interactive","state":"blocked"}
 	]`))
 	if err != nil || len(threads) != 3 {
-		t.Fatalf("parseThreads() = %+v, %v", threads, err)
+		t.Fatalf("claude.ParseThreads() = %+v, %v", threads, err)
 	}
 	waiting := threadItems(threads)
 	if len(waiting) != 1 || waiting[0].Data["alert"] != "question" || waiting[0].Subtitle != "Claude · shop" {

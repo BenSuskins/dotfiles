@@ -6,6 +6,7 @@
 
 local look = require("rex_look")
 local kit = require("rex_kit")
+local agents = require("rex_agents")
 local style, fetch, fit, say = look.style, kit.fetch, look.fit, kit.say
 -- The login shell finds Neovim and its language servers.
 local editor_command = rex.settings.editor_command or { "/bin/zsh", "-lic", 'exec nvim "$@"', "nvim" }
@@ -37,6 +38,8 @@ local help = {
   { "c", "comment on this line" },
   { "x", "delete a comment that is not sent" },
   { "s", "send the review" },
+  { "t", "ask Claude about it, in a session of its own" },
+  { "T", "give it to the coordinator of its repository" },
   { "r", "load the newest commits" },
   { "q", "close" },
 }
@@ -585,6 +588,15 @@ local function by_page(direction)
   end
 end
 
+local function give(who)
+  return function(self)
+    local review = self.cache.review
+    if review then
+      agents.give(self, who, agents.pull_request(review.title, review.url))
+    end
+  end
+end
+
 local keys = {
   up = by_rows(-1),
   down = by_rows(1),
@@ -616,6 +628,8 @@ local keys = {
   x = delete_comment,
   s = start_sending,
   o = open_browser,
+  t = give("claude"),
+  T = give("coordinator"),
   r = load,
   ["?"] = function(self) self.cache.helping = true end,
   q = function(self) self:close() end,
@@ -627,6 +641,7 @@ local keys = {
 }
 keys.k, keys.j = keys.up, keys.down
 keys.pagedown, keys.pageup = keys.space, keys.b
+keys["shift+t"] = keys.T
 keys["shift+/"] = keys["?"] -- Its name before 1.1.0-preview.4.
 
 -- Drawing --------------------------------------------------------------------
@@ -821,6 +836,17 @@ local function draw_files(self, frame)
   end
 end
 
+-- The keys at the bottom, when nothing else is there.
+local function usual_hints(self, width)
+  local row = current_row(self)
+  if row and row.entry and row.entry.draft then
+    return { { "c", "edit" }, { "x", "delete" }, { "s", "send" }, { "?", "all keys" } }
+  elseif width < wide then
+    return { { "tab", "files" }, { "v", "viewed" }, { "c", "comment" }, { "s", "send" }, { "?", "all keys" } }
+  end
+  return { { "v", "viewed" }, { "f", "whole file" }, { "c", "comment" }, { "e", "Neovim" }, { "s", "send" }, { "t", "Claude" }, { "T", "coordinator" }, { "?", "all keys" } }
+end
+
 local function draw_footer(self, frame)
   local cache = self.cache
   if cache.prompt then
@@ -833,22 +859,15 @@ local function draw_footer(self, frame)
     local what = count == 0 and "Send a review" or count == 1 and "Send a review with 1 comment"
       or "Send a review with " .. count .. " comments"
     frame:print(3, 1, style.accent(fit(what, frame.width - 3)))
-    look.hints(frame, 3, { { "a", "approve" }, { "c", "comment only" }, { "r", "request changes" }, { "esc", "cancel" } })
+    look.hints(frame, 3, { { "a", "approve" }, { "c", "comment only" }, { "r", "request changes" }, { "esc", "cancel" } }, 2)
   elseif cache.sending then
     frame:print(3, 1, style.muted("Sending the review…"))
   elseif cache.feedback then
     frame:print(3, 1, cache.feedback.style(fit(cache.feedback.text, frame.width - 3)))
+  elseif cache.helping then
+    look.hints(frame, 1, { { "any key", "back" } })
   else
-    local row = current_row(self)
-    local hints = { { "v", "viewed" }, { "f", "whole file" }, { "c", "comment" }, { "e", "Neovim" }, { "s", "send" }, { "?", "all keys" } }
-    if cache.helping then
-      hints = { { "any key", "back" } }
-    elseif row and row.entry and row.entry.draft then
-      hints = { { "c", "edit" }, { "x", "delete" }, { "s", "send" }, { "?", "all keys" } }
-    elseif frame.width < wide then
-      hints = { { "tab", "files" }, { "v", "viewed" }, { "c", "comment" }, { "s", "send" }, { "?", "all keys" } }
-    end
-    look.hints(frame, 1, hints)
+    look.hints(frame, 1, usual_hints(self, frame.width), frame.height > 1 and 2 or 1)
   end
 end
 
@@ -889,7 +908,8 @@ local function draw(self, frame)
   end
   header:print_right(2, (count > 0 and style.accent or style.muted)(right))
 
-  local content, footer, _ = body:cut_bottom((cache.prompt or cache.choosing) and 4 or 2)
+  local content, footer, _ = body:cut_bottom(cache.prompt and 4 or cache.choosing and 6
+    or 1 + look.hint_height(usual_hints(self, frame.width), frame.width, frame.height >= 20 and 2 or 1))
   _, footer = footer:cut_top(1)
   cache.content_top = 3
   local side = frame.width >= wide

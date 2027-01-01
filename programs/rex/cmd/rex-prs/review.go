@@ -61,3 +61,16 @@ func decode(input io.Reader, destination any) error {
 	}
 	return nil
 }
+
+var handoffKinds = map[string]bool{"folders": true, "brief": true, "start": true}
+
+// writeHandoff gives a pull request to Claude Code.
+func writeHandoff(ctx context.Context, output io.Writer, request jsonRequest) error {
+	result, err := pullrequests.GitHub{}.Handoff(ctx, pullrequests.HandoffRequest{
+		Kind: request.kind, URL: request.url, Folder: request.folder, Workspace: request.workspace, Claude: request.claude,
+	})
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(result)
+}

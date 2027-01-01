@@ -4,6 +4,7 @@
 local look = require("rex_look")
 local kit = require("rex_kit")
 local list = require("rex_list")
+local agents = require("rex_agents")
 local style = look.style
 
 local function load(kind)
@@ -46,56 +47,29 @@ local function browser(self, item)
   end
 end
 
--- The brief ends up in a normal Claude Code session, which asks for permissions
--- as usual.
-local function start_agent(self, item)
+local claude, coordinator = agents.actions(function(self, who, item)
   local data = item.data
-  if data.agent then
+  if data.kind == "thread" then
+    kit.say(self, "This is a thread already. Press enter to open it", style.muted)
+  elseif data.kind == "pull" then
+    agents.give(self, who, agents.pull_request(item.title, item.url))
+  elseif who == "claude" and data.agent then
     close_quick(self, kit.open_thread(self, rex.settings.claude, data.agent, item.title, data.agent_cwd))
-    return
-  elseif data.kind ~= "issue" then
-    kit.say(self, "Only Linear issues can start an agent", style.muted)
-    return
-  end
-  kit.say(self, "Looking for repositories…", style.muted)
-  kit.fetch(self, { "--json=folders", "--url=" .. item.url, "--pull=" .. (data.pull or "") }, function(folders, problem)
-    if not folders then
-      return kit.fail(self, "Could not list repositories", problem)
-    end
-    self.cache.feedback = nil
-    local options = {}
-    for index, folder in ipairs(folders) do
-      options[index] = { label = folder.name, value = folder }
-    end
-    list.pick(self, "Where should Claude work on “" .. item.title .. "”?", options, "start agent", "coordinator", function(folder, key)
-      local target = { "--url=" .. item.url, "--folder=" .. folder.path }
-      if key == "tab" then
-        kit.say(self, "Loading the ticket…", style.muted)
-        kit.fetch(self, kit.argv({ "--json=brief" }, target), function(work, err)
-          if not work then
-            return kit.fail(self, "Could not load the ticket", err)
-          end
-          self:after(0, function()
-            local settings = { claude = rex.settings.claude, instructions = rex.settings.coordinator }
-            kit.tell_coordinator(self, settings, folder.path,
-              "Plan this ticket and start the threads it needs. Put the ticket's identifier in each thread's name.\n\n" .. work.brief)
-            self:redraw()
-          end)
-        end)
-        return
-      end
-      kit.say(self, "Starting an agent in " .. folder.name .. "…", style.muted)
-      kit.fetch(self, kit.argv({ "--json=start" }, target), function(work, err)
-        if not work then
-          return kit.fail(self, "Could not start the agent", err)
+  else
+    agents.give(self, who, {
+      title = item.title,
+      arguments = { "--url=" .. item.url },
+      lookup = { "--pull=" .. (data.pull or "") },
+      started = function(work, folder)
+        if work then
+          -- The next refresh finds the session by its name.
+          data.agent, data.agent_cwd = work.id, folder.path
+          kit.say(self, "Claude started in " .. folder.name .. ". Press t to open it")
         end
-        -- The next refresh finds the session by its name.
-        data.agent, data.agent_cwd = work.id, folder.path
-        kit.say(self, "Agent started in " .. folder.name .. ". Press a to open it")
-      end, { timeout = 200, keep = true })
-    end)
-  end)
-end
+      end,
+    })
+  end
+end)
 
 -- Moving a ticket changes it for the whole team, so a card only moves once
 -- Linear has accepted the change.
@@ -150,7 +124,7 @@ local function choose_state(self, item)
         options[#options + 1] = { label = state.name, value = state }
       end
     end
-    list.pick(self, "Move “" .. item.title .. "” to", options, "move", nil, function(state)
+    list.pick(self, "Move “" .. item.title .. "” to", options, "move", function(state)
       move(self, item, { "--state=" .. state.id })
     end)
   end)
@@ -226,7 +200,8 @@ list.block {
         end
       end,
     },
-    { key = "a", hint = "agent", help = "start a Claude agent on the issue, or open its agent", run = start_agent },
+    claude,
+    coordinator,
     { key = "m", hint = "move", help = "move the issue to another status", run = choose_state },
     { key = "shift+left", label = "shift ←→", help = "move the card to the next column", run = step(-1) },
     { key = "shift+right", run = step(1) },

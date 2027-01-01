@@ -10,12 +10,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/linear"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/pullrequests"
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
@@ -74,7 +74,9 @@ func (source Source) PrepareList(ctx context.Context) sdk.ListRefresh {
 			group.Go(func() { found.issues, more, failures[0] = linear.Client{Key: key}.Issues(ctx, now) })
 			group.Go(func() { found.mine, mineScope, failures[1] = loadPulls(ctx, mine) })
 			group.Go(func() { found.reviews, _, failures[2] = loadPulls(ctx, reviews) })
-			group.Go(func() { found.threads, failures[3] = loadThreads(ctx, source.Claude) })
+			if source.Claude != "" {
+				group.Go(func() { found.threads, failures[3] = claude.Threads(ctx, source.Claude) })
+			}
 			group.Wait()
 
 			list := sdk.List{Items: arrange(found, now), UpdatedAt: now}
@@ -134,7 +136,7 @@ func scopeOf(linearKey, githubScope string) string {
 type inputs struct {
 	issues        []linear.Issue
 	mine, reviews []sdk.Item
-	threads       []thread
+	threads       []claude.Thread
 }
 
 // arrange chooses what to show, in which group, and why. An issue and its open
@@ -172,7 +174,7 @@ func arrange(found inputs, now time.Time) []sdk.Item {
 }
 
 // issueItem leaves the group empty for issues that only the board shows.
-func issueItem(issue linear.Issue, pull *sdk.Item, agent *thread, now time.Time) sdk.Item {
+func issueItem(issue linear.Issue, pull *sdk.Item, agent *claude.Thread, now time.Time) sdk.Item {
 	card := issue.Identifier
 	item := sdk.Item{Title: issue.Title, URL: issue.URL, Subtitle: issue.Identifier + " · " + issue.State.Name}
 	if issue.PriorityLabel != "" && issue.Priority > 0 {
@@ -219,7 +221,7 @@ func issueItem(issue linear.Issue, pull *sdk.Item, agent *thread, now time.Time)
 	item.Data["branch"], item.Data["card"] = issue.BranchName, card
 	item.Data["column"] = issue.State.Name
 	item.Data["column_order"] = issue.State.Order()
-	if agent != nil && agent.live() {
+	if agent != nil && live(*agent) {
 		item.Data["agent"], item.Data["agent_cwd"] = agent.ID, agent.CWD
 	}
 	if pull != nil {
@@ -280,18 +282,12 @@ func pullOf(issue linear.Issue, pulls []sdk.Item) *sdk.Item {
 			}
 		}
 	}
-	mention := mentionOf(issue.Identifier)
 	for index := range pulls {
-		if mention.MatchString(pulls[index].Title) {
+		if claude.Mentions(pulls[index].Title, issue.Identifier) {
 			return &pulls[index]
 		}
 	}
 	return nil
-}
-
-// mentionOf matches ENG-1 in a title, but not in ENG-12.
-func mentionOf(identifier string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(identifier) + `($|[^a-z0-9])`)
 }
 
 func numberOf(pull sdk.Item) string {

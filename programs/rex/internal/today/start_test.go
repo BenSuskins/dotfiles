@@ -55,33 +55,3 @@ func TestDescribeWork(t *testing.T) {
 		}
 	}
 }
-
-func TestStartThread(t *testing.T) {
-	folder := t.TempDir()
-	claude := filepath.Join(t.TempDir(), "claude")
-	write := func(script string) {
-		if err := os.WriteFile(claude, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	work := Work{Name: "ENG-1 Fix", Brief: "Do it"}
-
-	write(`printf '%s|' "$PWD" "$@" > called; echo 'Starting background service…'; echo 'backgrounded · 7c5dcf5d · ENG-1 Fix'`)
-	id, err := startThread(t.Context(), claude, folder, work)
-	if err != nil || id != "7c5dcf5d" {
-		t.Fatalf("startThread() = %q, %v", id, err)
-	}
-	called, _ := os.ReadFile(filepath.Join(folder, "called"))
-	if want := "|--bg|--name|ENG-1 Fix|Do it|"; !strings.HasSuffix(string(called), want) {
-		t.Errorf("claude got %q, want %q", called, want)
-	}
-
-	write("echo 'Workspace not trusted' >&2; exit 1")
-	if _, err := startThread(t.Context(), claude, folder, work); err == nil || err.Error() != "Workspace not trusted" {
-		t.Errorf("error = %v", err)
-	}
-	write("echo hello")
-	if _, err := startThread(t.Context(), claude, folder, work); err == nil {
-		t.Error("output without a session should fail")
-	}
-}

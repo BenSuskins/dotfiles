@@ -174,11 +174,11 @@ function board.picker_key(self, key)
   local found = matches(picker)
   if key == "esc" then
     self.cache.picker = nil
-  elseif key == "enter" or key == "tab" and picker.tab then
+  elseif key == "enter" then
     local option = found[picker.selected]
     if option then
       self.cache.picker = nil
-      picker.done(option.value, key)
+      picker.done(option.value)
     end
   elseif key == "up" or key == "down" then
     picker.selected = math.max(1, math.min(#found, picker.selected + (key == "up" and -1 or 1)))

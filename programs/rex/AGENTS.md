@@ -34,6 +34,10 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   one pull request, and sends the review.
 - [blocks/today.lua](blocks/today.lua) declares the Today list (`cmd+alt+l`),
   with data from `rex-today`. See [Today](#today-trial).
+- [blocks/ideas.lua](blocks/ideas.lua) is a list of ideas for each repository
+  (`cmd+alt+i`), with data from `rex-ideas`. See [Ideas](#ideas-trial).
+- [blocks/rex_agents.lua](blocks/rex_agents.lua) gives a row to Claude or to the
+  coordinator. See [the two choices](#claude-or-the-coordinator).
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, cards, key hints
   and other parts that give every block the same look. Use it for new blocks.
 - [review_palette.lua](review_palette.lua) adds the command palette actions. It
@@ -109,12 +113,42 @@ sets `column`; see [blocks/rex_board.lua](blocks/rex_board.lua).
 status of the issue's team. The whole team sees the change. The card moves once
 Linear has accepted it.
 
-`a` starts work on an issue. It asks for a repository in `~/workspace` and
-remembers the last one for each Linear team. Enter runs `claude --bg` there with
-the ticket, its links and its comments. Tab gives the ticket to the coordinator
-of that repository instead. An issue finds its agent by the identifier in the
-session's name, so keep it there. Claude Code must trust the folder first, which
-it asks when you run `claude` there once.
+`t` and `T` give an issue to Claude or the coordinator, with its links and its
+comments. They ask for a repository and remember the last one for each Linear
+team. See [the two choices](#claude-or-the-coordinator).
 
 `LINEAR_API_KEY` replaces the keychain if it is set. The last list, with issue
 titles, is saved in `~/Library/Caches/repos/today-v2.json`, readable only by you.
+
+## Claude or the coordinator
+
+Every block with work in it has the same two keys, in this order:
+
+- `t` starts a Claude Code background session on the selected row.
+- `T` gives the row to the coordinator of its repository, and opens one if needed.
+
+[blocks/rex_agents.lua](blocks/rex_agents.lua) holds the keys, the labels and the
+steps. [internal/handoff](internal/handoff/handoff.go) finds the repository and
+starts the session. To add them to a block, answer `--json=folders`, `start` and
+`brief` in its data program, and call `agents.actions`.
+
+- A row finds its session by the identifier in the session's name: `ENG-12`,
+  `IDEA-7` or `shop #42`. Keep it there. If there is a session already, `t` opens it.
+- A pull request opens its session in a tab. Claude reads the pull request and
+  then waits. It changes, pushes and comments only when asked. The file review
+  has the keys too.
+- The clone of a pull request's repository is found in `~/workspace` by its
+  remote. Its folder can have any name.
+- Claude Code must trust the folder first. It asks when you run `claude` there
+  once.
+
+## Ideas (trial)
+
+`cmd+alt+i` opens the ideas of the repository that the focused terminal is in.
+[internal/ideas](internal/ideas/store.go) saves the list and finds the threads.
+
+- `t` and `T` take the ticked ideas, or else the selected one.
+- Threads from before the idea was last sent do not count for it.
+- The line counts compare the worktrees of the threads with the default branch.
+- When you delete an idea, its threads and their work stay.
+- The lists are in `~/.local/state/rex-ideas`, on this Mac only.

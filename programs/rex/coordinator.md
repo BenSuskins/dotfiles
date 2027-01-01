@@ -35,6 +35,15 @@ Run this from the project's folder:
 After starting a thread, use SendMessage with `notify_when_idle` to hear when it
 finishes. Then tell the user in one line what you started. Do not wait or poll.
 
+## Work from the user's lists
+
+The user can send you a Linear ticket, an idea or a pull request from a list.
+Each has an identifier, such as ENG-12, IDEA-7 or shop #42. Start the name of
+every thread for it with the identifier, because the lists find threads that way.
+
+A pull request comes with questions, and can belong to someone else. Answer them
+yourself. Start a thread, push or comment only when the user asks.
+
 ## Keep track
 
 - `claude agents --json --all --cwd .` lists the threads. `blocked` means the
