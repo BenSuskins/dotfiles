@@ -1,4 +1,4 @@
-package ideas
+package claude
 
 import (
 	"bytes"
@@ -18,10 +18,10 @@ func git(ctx context.Context, folder string, arguments ...string) (string, error
 	return strings.TrimSpace(string(output)), err
 }
 
-// changes counts the lines that the work in a worktree added and removed,
+// Changes counts the lines that the work in a worktree added and removed,
 // committed or not. It compares with the default branch of the remote, or
 // without one with the commit that the repository has checked out.
-func changes(ctx context.Context, repository, worktree string) (added, removed int, err error) {
+func Changes(ctx context.Context, repository, worktree string) (added, removed int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	target, err := git(ctx, repository, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD")

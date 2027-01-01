@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 )
 
 // repository returns a Git repository with one commit, and its empty list.
@@ -256,8 +258,8 @@ func TestChangesLeavesOutTheDefaultBranch(t *testing.T) {
 	run(t, store.folder, "git", "push", "--quiet", "origin", "main")
 	run(t, worktree, "git", "merge", "--quiet", "origin/main")
 	write(t, filepath.Join(worktree, "mine"), "1\n")
-	if added, removed, err := changes(t.Context(), store.folder, worktree); err != nil || added != 1 || removed != 0 {
-		t.Errorf("changes() = %d, %d, %v, want 1, 0", added, removed, err)
+	if added, removed, err := claude.Changes(t.Context(), store.folder, worktree); err != nil || added != 1 || removed != 0 {
+		t.Errorf("Changes() = %d, %d, %v, want 1, 0", added, removed, err)
 	}
 }
 
@@ -272,5 +274,14 @@ func TestWriteJSONKeepsTheIdeasWhenClaudeFails(t *testing.T) {
 	var got ideasJSON
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil || len(got.Ideas) != 1 || got.Notice == "" {
 		t.Errorf("list = %+v, %v", got, err)
+	}
+}
+
+func TestFolders(t *testing.T) {
+	store := repository(t)
+	var output bytes.Buffer
+	request := Request{Kind: "folders", Workspace: filepath.Dir(store.folder)}
+	if err := WriteJSON(t.Context(), &output, request); err != nil || !strings.Contains(output.String(), store.folder) {
+		t.Errorf("WriteJSON(folders) = %s, %v", output.String(), err)
 	}
 }

@@ -41,6 +41,8 @@ in
       local coordinator = "${../../programs/rex/coordinator.md}"
       local claude_flag = "--claude=" .. claude[1]
       local workspace_flag = "--workspace=${config.home.homeDirectory}/workspace"
+      -- "i" saves an idea from any block.
+      local ideas = { "${rexPrs}/bin/rex-ideas", claude_flag, workspace_flag }
       rex.plugin {
         name = "com.bensuskins.dotfiles",
         module = "pull_requests",
@@ -48,6 +50,7 @@ in
           command = { "${rexPrs}/bin/rex-prs", claude_flag, workspace_flag },
           claude = claude,
           coordinator = coordinator,
+          ideas = ideas,
         },
       }
       plugins.register {
@@ -82,7 +85,7 @@ in
       rex.plugin {
         name = "com.bensuskins.threads",
         module = "threads",
-        settings = { command = claude },
+        settings = { command = claude, ideas = ideas },
       }
       dofile("${../../programs/rex/claude_threads.lua}").register {
         command = claude,
@@ -99,6 +102,7 @@ in
           command = { "${rexPrs}/bin/rex-today", claude_flag, workspace_flag },
           claude = claude,
           coordinator = coordinator,
+          ideas = ideas,
         },
       }
       plugins.register {
@@ -124,7 +128,7 @@ in
         name = "com.bensuskins.ideas",
         module = "ideas",
         settings = {
-          command = { "${rexPrs}/bin/rex-ideas", claude_flag },
+          command = ideas,
           claude = claude,
           coordinator = coordinator,
         },

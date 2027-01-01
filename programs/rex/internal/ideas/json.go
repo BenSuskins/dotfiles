@@ -7,6 +7,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/handoff"
 )
 
 // Request is what the block asks for.
@@ -18,6 +20,8 @@ type Request struct {
 	Ticked bool   // For tick.
 	Step   int    // The number of places to move by.
 	Claude string // The Claude Code program, for list and start.
+
+	Workspace string // The folder that holds the repositories, for folders.
 }
 
 type ideasJSON struct {
@@ -27,8 +31,16 @@ type ideasJSON struct {
 }
 
 // WriteJSON does what the request asks for and prints the list. Brief prints
-// the message for the coordinator instead.
+// the message for the coordinator instead, and folders the repositories that an
+// idea can be for.
 func WriteJSON(ctx context.Context, output io.Writer, request Request) error {
+	if request.Kind == "folders" {
+		folders, err := handoff.Folders(request.Workspace)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(folders)
+	}
 	store, err := openStore(request.Folder)
 	if err != nil {
 		return err

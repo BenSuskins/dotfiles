@@ -1,11 +1,9 @@
 -- "Pull requests to review" and "My open pull requests" as Rex custom blocks.
 -- Rex 1.1.0 or later. rex-prs loads the data and works on GitHub.
 
-local look = require("rex_look")
 local kit = require("rex_kit")
 local list = require("rex_list")
 local agents = require("rex_agents")
-local style = look.style
 
 local function badges_of(item)
   local labels = {}
@@ -17,7 +15,8 @@ end
 
 local review_files = {
   key = "enter",
-  hint = "review files",
+  hint = "files",
+  button = function() return "Files" end,
   help = "review all its files",
   run = function(self, item)
     if kit.open_review(self, item.title, item.url) and self.options.quick then
@@ -28,6 +27,12 @@ local review_files = {
 
 local claude, coordinator = agents.actions(function(self, who, item)
   agents.give(self, who, agents.pull_request(item.title, item.url))
+end, function(self, who, items)
+  local works = {}
+  for index, item in ipairs(items) do
+    works[index] = agents.pull_request(item.title, item.url)
+  end
+  agents.give_all(self, who, works)
 end)
 
 -- "team/service#42 · updated Dec 6, 19:42" becomes "service #42" and the date.
@@ -61,7 +66,7 @@ local function pull_requests(view, spec)
   spec.details = function(self, item, done)
     kit.fetch(self, { "--json=details", "--url=" .. item.url }, done)
   end
-  spec.actions = { review_files, claude, coordinator, list.browser, list.copy }
+  spec.actions = { claude, coordinator, review_files, list.browser, list.copy }
   list.block(spec)
 end
 
@@ -73,10 +78,10 @@ pull_requests("review-requested", {
   empty = "Nothing to review. Enjoy the quiet.",
   -- What the reviewer can act on comes first.
   groups = {
-    { label = "Ready to review", icon = "●", style = style.positive, count = "ready" },
-    { label = "Waiting for CI", icon = "◷", style = style.warning },
-    { label = "CI failing", icon = "×", style = style.negative },
-    { label = "Drafts", icon = "○", style = style.muted },
+    { label = "Ready to review", tone = "positive", icon = "◆", count = "ready" },
+    { label = "Waiting for CI", tone = "info", icon = "◷", count = "in CI" },
+    { label = "CI failing", tone = "negative" },
+    { label = "Drafts", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -91,12 +96,12 @@ pull_requests("mine", {
   heading = "My pull requests",
   empty = "No open pull requests. All shipped.",
   groups = {
-    { label = "Needs work", icon = "×", style = style.negative, count = "to fix" },
-    { label = "Ready to merge", icon = "●", style = style.positive, count = "ready" },
-    { label = "Waiting for CI", icon = "◷", style = style.warning },
-    { label = "Waiting for review", icon = "◌", style = style.muted },
-    { label = "Status unknown", icon = "·", style = style.muted },
-    { label = "Drafts", icon = "○", style = style.muted },
+    { label = "Needs work", tone = "negative", count = "to fix" },
+    { label = "Ready to merge", tone = "positive", count = "ready" },
+    { label = "Waiting for CI", tone = "info", icon = "◷", count = "in CI" },
+    { label = "Waiting for review", tone = "neutral", icon = "◌", count = "in review" },
+    { label = "Status unknown", tone = "neutral", icon = "·", count = "unknown" },
+    { label = "Drafts", tone = "neutral" },
   },
   group = function(item)
     local has = badges_of(item)
@@ -117,7 +122,7 @@ pull_requests("mine", {
     for _, badge in ipairs(item.badges) do
       found[#found + 1] = problems[badge.label]
     end
-    result.alert, result.alert_style = table.concat(found, " · "), style.negative
+    result.alert, result.alert_tone = table.concat(found, " · "), "negative"
     return result
   end,
 })

@@ -47,27 +47,58 @@ local function browser(self, item)
   end
 end
 
-local claude, coordinator = agents.actions(function(self, who, item)
+local function work_on(self, item)
+  local data = item.data
+  if data.kind == "pull" then
+    return agents.pull_request(item.title, item.url)
+  end
+  return {
+    title = item.title,
+    arguments = { "--url=" .. item.url },
+    lookup = { "--pull=" .. (data.pull or "") },
+    started = function(work, folder)
+      if work then
+        -- The next refresh finds the session by its name.
+        data.agent, data.agent_cwd = work.id, folder.path
+        kit.say(self, "Claude started in " .. folder.name .. ". Press t to open it")
+      end
+    end,
+  }
+end
+
+local function give(self, who, item)
   local data = item.data
   if data.kind == "thread" then
     kit.say(self, "This is a thread already. Press enter to open it", style.muted)
-  elseif data.kind == "pull" then
-    agents.give(self, who, agents.pull_request(item.title, item.url))
   elseif who == "claude" and data.agent then
     close_quick(self, kit.open_thread(self, rex.settings.claude, data.agent, item.title, data.agent_cwd))
   else
-    agents.give(self, who, {
-      title = item.title,
-      arguments = { "--url=" .. item.url },
-      lookup = { "--pull=" .. (data.pull or "") },
-      started = function(work, folder)
-        if work then
-          -- The next refresh finds the session by its name.
-          data.agent, data.agent_cwd = work.id, folder.path
-          kit.say(self, "Claude started in " .. folder.name .. ". Press t to open it")
-        end
-      end,
-    })
+    agents.give(self, who, work_on(self, item))
+  end
+end
+
+local function give_all(self, who, items)
+  local works = {}
+  for _, item in ipairs(items) do
+    if item.data.kind ~= "thread" and not item.data.agent then
+      works[#works + 1] = work_on(self, item)
+    end
+  end
+  if #works == 0 then
+    kit.say(self, "Claude is already on all of these", style.muted)
+  else
+    agents.give_all(self, who, works)
+  end
+end
+
+local claude, coordinator = agents.actions(give, give_all, function(who, item)
+  local data = item.data
+  if data.kind == "thread" then
+    return false
+  elseif who == "claude" and data.agent_state == "blocked" then
+    return "Answer Claude", "warning"
+  elseif who == "claude" and data.agent then
+    return "Open Claude"
   end
 end)
 
@@ -138,11 +169,11 @@ list.block {
   noun = "item",
   empty = "Nothing needs you. Enjoy the quiet.",
   groups = {
-    { label = "Needs you", icon = "●", style = style.warning, count = "need you" },
-    { label = "In progress", icon = "◐", style = style.accent, count = "in progress" },
-    { label = "To review", icon = "◆", style = style.positive, count = "to review" },
-    { label = "Up next", icon = "○", style = style.muted },
-    { label = "Blocked", icon = "−", style = style.muted, quiet = true },
+    { label = "Needs you", tone = "warning", count = "need you", one = "needs you" },
+    { label = "In progress", tone = "info" },
+    { label = "To review", tone = "positive", icon = "◆" },
+    { label = "Up next", tone = "neutral" },
+    { label = "Blocked", tone = "neutral", icon = "−", quiet = true },
   },
   group = function(item) return position[item.data.group] end,
   id = function(item) return item.data.thread or item.url end,
@@ -162,13 +193,17 @@ list.block {
     -- "team/service#42 · updated Dec 6, 19:42" becomes "service #42" and the date.
     local repository, number = item.subtitle:match("([^/%s]+)#(%d+)")
     local is_pull = item.data.kind == "pull"
+    local data = item.data
     return {
       title = item.title,
       subtitle = is_pull and repository and repository .. " #" .. number or item.subtitle,
-      card = item.data.card,
-      alert = item.data.alert,
-      alert_style = style[item.data.tone],
-      time = item.data.time or is_pull and item.subtitle:match("updated (.+)$") or nil,
+      card = data.card,
+      -- What needs the person has the color of the reason.
+      tone = data.group == "needs" and data.alert and data.tone or nil,
+      alert = data.alert,
+      alert_tone = data.tone,
+      time = data.time or is_pull and item.subtitle:match("updated (.+)$") or nil,
+      result = data.added and { added = data.added, removed = data.removed } or nil,
     }
   end,
 
@@ -185,9 +220,17 @@ list.block {
   end,
 
   actions = {
+    claude,
+    coordinator,
     {
       key = "enter",
       hint = "open",
+      button = function(item)
+        if item.data.kind == "thread" then
+          return "Answer", "warning"
+        end
+        return item.data.kind == "pull" and "Files" or "Ticket"
+      end,
       help = "open it in Linear, PR files or its thread",
       run = function(self, item)
         local data = item.data
@@ -200,12 +243,22 @@ list.block {
         end
       end,
     },
-    claude,
-    coordinator,
-    { key = "m", hint = "move", help = "move the issue to another status", run = choose_state },
+    {
+      key = "m",
+      hint = "move",
+      applies = function(item) return item.data.kind == "issue" end,
+      help = "move the issue to another status",
+      run = choose_state,
+    },
     { key = "shift+left", label = "shift ←→", help = "move the card to the next column", run = step(-1) },
     { key = "shift+right", run = step(1) },
-    { key = "p", hint = "PR files", help = "review the files of its pull request", run = review },
+    {
+      key = "p",
+      hint = "PR files",
+      applies = function(item) return item.data.kind == "issue" and item.data.pull end,
+      help = "review the files of its pull request",
+      run = review,
+    },
     { key = "o", help = "open it in the browser", run = browser },
     {
       key = "g",

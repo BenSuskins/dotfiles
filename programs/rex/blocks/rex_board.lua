@@ -1,6 +1,7 @@
 -- The board and the picker of rex_list.lua. A board shows cards in columns.
 
 local look = require("rex_look")
+local cards = require("rex_cards")
 local style, fit = look.style, look.fit
 
 local board = {}
@@ -17,7 +18,7 @@ function board.arrange(items, column_of)
     if place then
       local column = by_label[place.label]
       if not column then
-        column = { label = place.label, order = place.order, style = place.style, items = {} }
+        column = { label = place.label, order = place.order, items = {} }
         by_label[place.label] = column
         columns[#columns + 1] = column
       elseif place.order < column.order then
@@ -63,44 +64,9 @@ function board.below(columns, index, by)
   return math.max(column.first, math.min(column.first + #column.items - 1, index + by))
 end
 
-local function measure(row, width)
-  local title = rex.text.wrap(fit(row.title, 500), width - 4)
-  if #title > 2 then
-    title = { title[1], fit(title[2] .. " " .. title[3], width - 4) }
-  end
-  local notes = row.alert or row.time
-  local detail = row.card or row.subtitle
-  return { row = row, title = title, detail = detail, height = #title + 2 + (detail and 1 or 0) + (notes and 1 or 0) }
-end
-
-local function draw_card(frame, x, y, width, card, is_selected)
-  local row, line = card.row, y
-  local function middle(...)
-    line = line + 1
-    look.card(frame, x, line, width, "middle", "", is_selected)
-    return frame:print(x + 2, line, ...)
-  end
-  look.card(frame, x, y, width, "top", nil, is_selected)
-  for _, text in ipairs(card.title) do
-    middle(is_selected and style.heading(text) or text)
-  end
-  if card.detail then
-    middle(style.muted(fit(card.detail, width - 4)))
-  end
-  if row.alert or row.time then
-    local alert = fit(row.alert or "", width - 4)
-    local time = row.time or ""
-    middle((row.alert_style or style.warning)(alert))
-    local at = x + width - 2 - rex.text.width(time)
-    if time ~= "" and at > x + 2 + rex.text.width(alert) then
-      frame:print(at, line, style.muted(time))
-    end
-  end
-  look.card(frame, x, line + 1, width, "bottom", nil, is_selected)
-end
-
 -- Draws the columns that fit, around the selected one.
-function board.draw(self, frame, row_of)
+-- card_of(index) returns the card of an item, as rex_cards.lua draws it.
+function board.draw(self, frame, card_of)
   local cache = self.cache
   local columns = cache.columns
   local shown = math.max(1, math.min(#columns, math.floor((frame.width - 2) / narrowest)))
@@ -118,33 +84,34 @@ function board.draw(self, frame, row_of)
       label = "‹ " .. label
     end
     local more = offset == shown - 1 and position < #columns and " ›" or ""
-    local heading = position == current and style.heading or column.style or style.muted
+    local heading = position == current and style.heading or style.muted
     frame:print(x + 1, 1, heading(fit(label, room - 6)), style.muted(#column.items .. more))
 
-    local cards, top = {}, 1
-    for index, item in ipairs(column.items) do
-      cards[index] = measure(row_of(item), room)
+    local stack, top = {}, 1
+    for index in ipairs(column.items) do
+      local card = card_of(column.first + index - 1)
+      stack[index] = { card = card, height = cards.height(card, room - 1, 3, true) }
     end
     if position == current then
       -- Leave out cards at the top until the selected one fits.
       local chosen = cache.selected - column.first + 1
       local height = 0
       for index = 1, chosen do
-        height = height + cards[index].height
+        height = height + stack[index].height
       end
       while top < chosen and height > frame.height - 2 do
-        height, top = height - cards[top].height, top + 1
+        height, top = height - stack[top].height, top + 1
       end
     end
     local y, index = 2, top
-    while cards[index] and y + cards[index].height - 1 <= frame.height - (index < #cards and 1 or 0) do
-      local card, at = cards[index], column.first + index - 1
-      draw_card(frame, x, y, room, card, at == cache.selected)
+    while stack[index] and y + stack[index].height - 1 <= frame.height - (index < #stack and 1 or 0) do
+      local card, at = stack[index], column.first + index - 1
+      cards.draw(frame, x, y, room - 1, card.card, 3, true)
       cache.hits[#cache.hits + 1] = { x, y, x + room - 1, y + card.height - 1, at }
       y, index = y + card.height, index + 1
     end
-    if index <= #cards and y <= frame.height then
-      frame:print(x + 1, y, style.muted(fit("+ " .. #cards - index + 1 .. " more", room - 1)))
+    if index <= #stack and y <= frame.height then
+      frame:print(x + 1, y, style.muted(fit("+ " .. #stack - index + 1 .. " more", room - 1)))
     end
   end
 end

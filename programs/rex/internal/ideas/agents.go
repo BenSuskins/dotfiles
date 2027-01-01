@@ -182,7 +182,7 @@ func follow(ctx context.Context, repository string, idea Idea, threads []claude.
 			ID: thread.ID, Name: cmp.Or(thread.Name, thread.ID), CWD: thread.CWD, State: cmp.Or(threadStates[thread.State], working),
 		})
 		if worktree != "" {
-			if more, fewer, err := changes(ctx, repository, worktree); err == nil {
+			if more, fewer, err := claude.Changes(ctx, repository, worktree); err == nil {
 				added, removed = added+more, removed+fewer
 			}
 		}

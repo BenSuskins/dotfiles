@@ -28,7 +28,12 @@ local color = {
   on_cyan = { light = "#ffffff", dark = "#06222b" },
   key_on_cyan = { light = "#b6d8ff", dark = "#00707f" },
   blue = { light = "#0550ae", dark = "#8fd3ff" },
+  ink = { light = "#1f2328", dark = "#eff0eb" },
+  card = { light = "#eaeef2", dark = "#292c3a" },
+  card_on = { light = "#d5dce4", dark = "#3a3f55" },
+  on_neon = { light = "#ffffff", dark = "#14151c" },
 }
+look.color = color
 
 local style = {
   heading = rex.tui.style { bold = true },
@@ -66,6 +71,32 @@ local style = {
 }
 style.neutral, style.info = style.muted, style.muted
 look.style = style
+
+-- What a color means, with the same names as sdk.Tone. Every block uses them:
+--
+--   negative   something is broken, or late
+--   warning    waits for the person
+--   positive   finished, or ready for the next step
+--   info       in progress without the person, and the main action
+--   neutral    nothing to say
+--
+-- tint is a quiet background in the same hue, and loud tones want attention.
+look.tones = {
+  negative = { icon = "×", color = color.pink, tint = { light = "#ffe3e6", dark = "#472434" }, loud = true },
+  warning = { icon = "●", color = color.yellow, tint = { light = "#fff3c4", dark = "#3f3b1e" }, loud = true },
+  positive = { icon = "✓", color = color.green, tint = { light = "#dcf7e3", dark = "#233f26" }, loud = true },
+  info = { icon = "◐", color = color.cyan, tint = { light = "#d9edff", dark = "#173d49" } },
+  neutral = { icon = "○", color = color.gray, tint = { light = "#dfe4ea", dark = "#363b4d" } },
+}
+
+local paints = {}
+
+-- Text in exact colors. Cards need it, because printing clears the background.
+function look.paint(text, foreground, background, bold)
+  local key = foreground.dark .. (background and background.dark or "") .. (bold and "b" or "")
+  paints[key] = paints[key] or rex.tui.style { fg = foreground, bg = background, bold = bold or nil }
+  return paints[key](text)
+end
 
 function look.fit(text, width)
   text = tostring(text):gsub("%c", " ")
@@ -140,6 +171,10 @@ end
 
 -- Keys that a cap shows as a symbol.
 local symbols = { enter = "⏎", space = "␣" }
+
+function look.symbol(key)
+  return symbols[key] or key
+end
 
 -- A key on a small cap. The half blocks leave half a column at each side.
 local function cap(key)
