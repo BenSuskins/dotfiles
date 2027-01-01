@@ -12,26 +12,6 @@ local function placed(session, prefix)
   end
 end
 
--- The repository that holds the pane's working directory, or the directory.
--- Nil when the pane is not a terminal.
-local function current_folder(context)
-  local running = context.block_id
-    and rex.call("block.method", {
-      session_id = context.session_id,
-      block_id = context.block_id,
-      method = "process",
-    })
-  local program = running and (running.foreground or running.child)
-  local folder = program and program.cwd
-  if not folder or folder == "" then
-    return nil
-  end
-  local result = rex.exec({ "git", "-C", folder, "rev-parse", "--show-toplevel" }, { timeout = 5 })
-  folder = result and result.ok and result.stdout:match("[^\r\n]+") or folder
-  -- A thread works in a worktree of the project it belongs to.
-  return folder:match("^(.+)/%.claude/worktrees/") or folder
-end
-
 local function base_name(folder)
   return folder:match("([^/]+)/*$") or folder
 end
@@ -64,7 +44,7 @@ function threads.register(options)
     category = "claude",
     run = function(context)
       local session = assert(context.session_id, "Open a local Rex session first")
-      local folder = current_folder(context)
+      local folder = options.current_folder(context)
       local name = folder and base_name(folder)
       local coordinator = placed(session, name and "coordinator " .. name or "coordinator")
       assert(coordinator or folder, "Focus a terminal in the project's folder first")

@@ -484,30 +484,36 @@ local function draw_header(spec, self, frame)
   end
 end
 
-local function draw_footer(spec, self, frame)
+-- The keys at the bottom, when nothing else is there.
+local function usual_hints(spec, self)
+  local cache = self.cache
+  if #cache.items == 0 then
+    return { { "r", "refresh" }, { "q", "close" } }
+  end
+  local hints = {}
+  for _, action in ipairs(spec.actions) do
+    hints[#hints + 1] = action.hint and { action.key, action.hint }
+  end
+  if spec.column then
+    hints[#hints + 1] = { "v", cache.columns and "list" or "board" }
+  end
+  if not cache.columns then
+    hints[#hints + 1] = spec.details and { "space", "scroll" } or { "r", "refresh" }
+  end
+  hints[#hints + 1] = { "?", "all keys" }
+  return hints
+end
+
+local function draw_footer(self, frame, hints)
   local cache = self.cache
   if cache.picker then
-    return look.hints(frame, 1, cache.picker.hints)
-  end
-  if cache.helping then
+    look.hints(frame, 1, cache.picker.hints, frame.height > 1 and 2 or 1)
+  elseif cache.helping then
     look.hints(frame, 1, { { "any key", "back" } })
   elseif cache.feedback then
     frame:print(3, 1, cache.feedback.style(fit(cache.feedback.text, frame.width - 3)))
-  elseif #cache.items == 0 then
-    look.hints(frame, 1, { { "r", "refresh" }, { "q", "close" } })
   else
-    local hints = {}
-    for _, action in ipairs(spec.actions) do
-      hints[#hints + 1] = action.hint and { action.key, action.hint }
-    end
-    if spec.column then
-      hints[#hints + 1] = { "v", cache.columns and "list" or "board" }
-    end
-    if not cache.columns then
-      hints[#hints + 1] = spec.details and { "space", "scroll" } or { "r", "refresh" }
-    end
-    hints[#hints + 1] = { "?", "all keys" }
-    look.hints(frame, 1, hints)
+    look.hints(frame, 1, hints, frame.height > 1 and 2 or 1)
   end
 end
 
@@ -517,11 +523,14 @@ local function draw(spec, self, frame)
     return
   end
   local header, body = frame:cut_top(top_height)
-  local content, footer = body:cut_bottom(2)
+  -- A narrow pane gets a second row of keys, if the list can spare it.
+  local hints = usual_hints(spec, self)
+  local most = frame.height >= 20 and 2 or 1
+  local content, footer = body:cut_bottom(1 + look.hint_height(hints, frame.width, most))
   local _
   _, footer = footer:cut_top(1)
   draw_header(spec, self, header)
-  draw_footer(spec, self, footer)
+  draw_footer(self, footer, hints)
 
   cache.list_width, cache.list_height = frame.width, content.height
   if cache.picker then

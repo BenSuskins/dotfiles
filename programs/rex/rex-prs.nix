@@ -12,6 +12,7 @@ buildGoModule {
 
   src = ./.;
   subPackages = [
+    "cmd/rex-ideas"
     "cmd/rex-prs"
     "cmd/rex-today"
   ];
@@ -20,7 +21,7 @@ buildGoModule {
   nativeBuildInputs = [ makeWrapper ];
 
   postInstall = ''
-    for program in rex-prs rex-today; do
+    for program in rex-ideas rex-prs rex-today; do
       wrapProgram "$out/bin/$program" --prefix PATH : ${
         lib.makeBinPath [
           gh

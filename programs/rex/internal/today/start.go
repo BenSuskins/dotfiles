@@ -9,13 +9,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/linear"
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
@@ -167,8 +166,6 @@ func describeWork(details linear.Details) Work {
 	return Work{Name: strings.Join(strings.Fields(details.Identifier+" "+details.Title), " "), Brief: text.String()}
 }
 
-var startedLine = regexp.MustCompile(`(?m)^backgrounded · (\S+)`)
-
 // Start runs a Claude Code background session on the issue, in the folder.
 func (source Source) Start(ctx context.Context, link, folder string) (Work, error) {
 	if source.Claude == "" {
@@ -178,25 +175,8 @@ func (source Source) Start(ctx context.Context, link, folder string) (Work, erro
 	if err != nil {
 		return Work{}, err
 	}
-	work.ID, err = startThread(ctx, source.Claude, folder, work)
+	work.ID, err = claude.Start(ctx, source.Claude, folder, work.Name, work.Brief)
 	return work, err
-}
-
-func startThread(ctx context.Context, claude, folder string, work Work) (string, error) {
-	// Claude Code waits up to two minutes for its background service.
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, claude, "--bg", "--name", work.Name, work.Brief)
-	command.Dir = folder
-	output, err := command.Output()
-	if err != nil {
-		return "", commandError(err)
-	}
-	started := startedLine.FindSubmatch(output)
-	if started == nil {
-		return "", errors.New("Claude Code did not say which session it started")
-	}
-	return string(started[1]), nil
 }
 
 // Request is what the block asks for.

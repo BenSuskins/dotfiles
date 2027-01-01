@@ -34,6 +34,8 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   one pull request, and sends the review.
 - [blocks/today.lua](blocks/today.lua) declares the Today list (`cmd+alt+l`),
   with data from `rex-today`. See [Today](#today-trial).
+- [blocks/ideas.lua](blocks/ideas.lua) is a list of ideas for each repository
+  (`cmd+alt+i`), with data from `rex-ideas`. See [Ideas](#ideas-trial).
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, cards, key hints
   and other parts that give every block the same look. Use it for new blocks.
 - [review_palette.lua](review_palette.lua) adds the command palette actions. It
@@ -118,3 +120,23 @@ it asks when you run `claude` there once.
 
 `LINEAR_API_KEY` replaces the keychain if it is set. The last list, with issue
 titles, is saved in `~/Library/Caches/repos/today-v2.json`, readable only by you.
+
+## Ideas (trial)
+
+`cmd+alt+i` opens the ideas of the repository that the focused terminal is in.
+Tick some with `space`, and send them to Claude with `c` or to Codex with `x`.
+Codex shows only where `programs.codex` is on. Enter opens the agent's session.
+[internal/ideas](internal/ideas/store.go) saves the list and follows the agents.
+
+- Each idea gets one agent and one worktree, in `.claude/worktrees/idea-…` on a
+  branch of the same name. It starts from the remote's default branch. The block
+  hides that folder from `git status` through `.git/info/exclude`.
+- The line counts compare the worktree with the commit it started from, and
+  leave out what came in from the default branch.
+- Claude runs as a background session, so its ideas also show in the threads
+  block. Codex has none, so each idea opens a tab. Codex reports the end of a
+  turn through `notify`, which replaces your own `notify` setting in that
+  session. A turn that changed nothing counts as a question.
+- When you delete an idea, its session, worktree and branch stay. Remove them
+  with `claude rm`, `git worktree remove` and `git branch -d`.
+- The lists are in `~/.local/state/rex-ideas`, on this Mac only.

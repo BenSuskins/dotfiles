@@ -23,6 +23,10 @@ local color = {
   removed_word = { light = "#ffc1ba", dark = "#71294a" },
   violet = { light = "#8250df", dark = "#c4a7ff" },
   sand = { light = "#0a3069", dark = "#e3d9a0" },
+  cap = { light = "#dfe4ea", dark = "#323849" },
+  key = { light = "#424a53", dark = "#c3cad6" },
+  on_cyan = { light = "#ffffff", dark = "#06222b" },
+  key_on_cyan = { light = "#b6d8ff", dark = "#00707f" },
   blue = { light = "#0550ae", dark = "#8fd3ff" },
 }
 
@@ -42,6 +46,17 @@ local style = {
   added_word = rex.tui.style { bg = color.added_word },
   removed_word = rex.tui.style { bg = color.removed_word },
   faint = rex.tui.style { fg = color.faint },
+  cap = rex.tui.style { fg = color.key, bg = color.cap, bold = true },
+  cap_edge = rex.tui.style { fg = color.cap },
+  button_primary = rex.tui.style { fg = color.on_cyan, bg = color.cyan, bold = true },
+  button_key_primary = rex.tui.style { fg = color.key_on_cyan, bg = color.cyan, bold = true },
+  button_edge_primary = rex.tui.style { fg = color.cyan },
+  button_plain = rex.tui.style { bg = color.cap, bold = true },
+  button_key_plain = rex.tui.style { fg = color.gray, bg = color.cap, bold = true },
+  button_edge_plain = rex.tui.style { fg = color.cap },
+  button_off = rex.tui.style { fg = color.gray, bg = color.surface },
+  button_key_off = rex.tui.style { fg = color.faint, bg = color.surface },
+  button_edge_off = rex.tui.style { fg = color.surface },
   -- Syntax classes from rex-prs. They stay softer than the neon status colors.
   comment = rex.tui.style { fg = color.gray, italic = true },
   keyword = rex.tui.style { fg = color.violet },
@@ -123,19 +138,65 @@ function look.progress(frame, y, done, total, width, label)
     style.rule(("━"):rep(width - filled)), style.muted(label))
 end
 
--- Key hints, such as { { "v", "viewed" }, { "?", "all keys" } }. Show about six.
--- The last one always gets its place, because it leads to the others.
-function look.hints(frame, y, hints)
-  local function width(hint)
-    return rex.text.width(hint[1] .. hint[2]) + 1
+-- Keys that a cap shows as a symbol.
+local symbols = { enter = "⏎", space = "␣" }
+
+-- A key on a small cap. The half blocks leave half a column at each side.
+local function cap(key)
+  return style.cap_edge("▐"), style.cap(symbols[key] or key), style.cap_edge("▌")
+end
+
+-- Places hints on at most `most` rows of this width. The last one always gets
+-- its place, because it leads to the others.
+local function place(hints, width, most)
+  local function size(hint)
+    return rex.text.width((symbols[hint[1]] or hint[1]) .. hint[2]) + 3
   end
-  local x, last = 3, hints[#hints]
+  local placed, last = {}, hints[#hints]
+  local x, y = 2, 1
   for index, hint in ipairs(hints) do
-    local reserved = index < #hints and width(last) + 3 or 0
-    if x + width(hint) + reserved <= frame.width then
-      x = frame:print(x, y, style.heading(hint[1]), " ", style.muted(hint[2])) + 3
+    if x > 2 and x + size(hint) > width then
+      if y == most then
+        break
+      end
+      x, y = 2, y + 1
+    end
+    local is_last = index == #hints
+    if is_last or y < most or x + size(hint) + 2 + size(last) <= width then
+      placed[#placed + 1] = { hint = hint, x = x, y = y }
+      x = x + size(hint) + 2
     end
   end
+  return placed, y
+end
+
+-- The height that look.hints needs for the same arguments. A blank row keeps the
+-- caps of two rows apart.
+function look.hint_height(hints, width, most)
+  local _, rows = place(hints, width, most or 1)
+  return rows * 2 - 1
+end
+
+-- Key hints, such as { { "v", "viewed" }, { "?", "all keys" } }, from row y on.
+-- They take one row, or up to `most` with a blank row between them.
+function look.hints(frame, y, hints, most)
+  for _, spot in ipairs((place(hints, frame.width, most or 1))) do
+    local left, key, right = cap(spot.hint[1])
+    frame:print(spot.x, y + (spot.y - 1) * 2, left, key, right, " ", style.muted(spot.hint[2]))
+  end
+end
+
+-- A button with its key, three rows high. Returns the column after it. The
+-- primary one is filled with the accent color, unless it is off.
+function look.button(frame, x, y, label, key, primary, off)
+  local kind = off and "off" or primary and "primary" or "plain"
+  local face, edge = style["button_" .. kind], style["button_edge_" .. kind]
+  local text = "  " .. label .. "  " .. key .. "  "
+  local width = rex.text.width(text)
+  frame:print(x, y, edge(("▄"):rep(width)))
+  frame:print(x, y + 1, face("  " .. label .. "  "), style["button_key_" .. kind](key), face("  "))
+  frame:print(x, y + 2, edge(("▀"):rep(width)))
+  return x + width
 end
 
 -- Every key, for "?". An empty entry leaves a gap.

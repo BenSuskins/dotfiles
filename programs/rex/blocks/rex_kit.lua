@@ -157,8 +157,9 @@ function kit.with_session(self, work)
 end
 
 -- Opens a block in a new tab beside this one. With a label, it goes to the tab
--- that already has this label instead. See kit.with_session for where to use it.
-function kit.open_tab(self, block, title, label)
+-- that already has this label instead. With behind, the focus stays here. See
+-- kit.with_session for where to use it.
+function kit.open_tab(self, block, title, label, behind)
   return kit.with_session(self, function(session_id, blocks)
     for _, open in ipairs(blocks) do
       if label and open.label == label and open.placement ~= "detached" then
@@ -169,6 +170,7 @@ function kit.open_tab(self, block, title, label)
       session_id = session_id,
       window_label = look.fit(title, 60),
       layout = rex.layout.block(block),
+      focus = not behind,
     }
     if not window or not label then
       return window, err
