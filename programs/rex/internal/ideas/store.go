@@ -3,7 +3,6 @@
 package ideas
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,8 +18,10 @@ import (
 	"time"
 )
 
-// The states of an idea that an agent has. Without an agent, the state is empty.
+// The states of an idea. It is empty until the idea goes to the coordinator,
+// which makes it planning, or to an agent.
 const (
+	planning = "planning"
 	starting = "starting"
 	working  = "working"
 	waiting  = "waiting"
@@ -31,18 +32,29 @@ const (
 
 // Idea is one line of the list.
 type Idea struct {
-	ID      string    `json:"id"`
+	ID      string    `json:"id"` // Such as IDEA-7, which the names of its threads hold.
 	Text    string    `json:"text"`
+	Scope   string    `json:"scope"` // What the user agreed to before the work, in Markdown.
 	Ticked  bool      `json:"ticked"`
-	Agent   string    `json:"agent"` // claude, codex or empty.
 	State   string    `json:"state"`
-	Session string    `json:"session"` // The agent's own ID for its session.
-	Folder  string    `json:"folder"`  // The worktree that the agent works in.
-	Base    string    `json:"base"`    // The commit that the worktree started from.
+	Threads []Thread  `json:"threads"`
 	Added   int       `json:"added"`
 	Removed int       `json:"removed"`
-	PID     int       `json:"pid"` // The Codex process.
-	SentAt  time.Time `json:"sent_at"`
+	Since   time.Time `json:"since"` // Older threads belong to an earlier try.
+}
+
+// Thread is a Claude Code background session that works on the idea.
+type Thread struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	CWD   string `json:"cwd"`
+	State string `json:"state"`
+}
+
+// again forgets the work on the idea, but not its scope.
+func (idea *Idea) again(state string) {
+	idea.State, idea.Threads, idea.Added, idea.Removed = state, []Thread{}, 0, 0
+	idea.Ticked, idea.Since = false, time.Now()
 }
 
 // live says if an agent still works on the idea, or waits for an answer.
@@ -54,6 +66,7 @@ func (idea Idea) live() bool {
 type List struct {
 	Folder  string   `json:"folder"`
 	Ideas   []Idea   `json:"ideas"`
+	Last    int      `json:"last"` // The highest number that an idea got.
 	Deleted *Deleted `json:"deleted,omitempty"`
 }
 
@@ -116,8 +129,8 @@ func (store store) read() (List, error) {
 	return list, nil
 }
 
-// update changes the list while no other process can. The block, Codex and a
-// second block can all write at the same time.
+// update changes the list while no other process can. The block, the
+// coordinator and a second block can all write at the same time.
 func (store store) update(change func(*List) error) (List, error) {
 	directory := filepath.Dir(store.path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -168,9 +181,8 @@ func (store store) add(text string) (List, error) {
 		return List{}, err
 	}
 	return store.update(func(list *List) error {
-		id := make([]byte, 4)
-		rand.Read(id)
-		list.Ideas = append(list.Ideas, Idea{ID: hex.EncodeToString(id), Text: text})
+		list.Last++
+		list.Ideas = append(list.Ideas, Idea{ID: fmt.Sprintf("IDEA-%d", list.Last), Text: text, Threads: []Thread{}, Since: time.Now()})
 		return nil
 	})
 }
@@ -190,8 +202,7 @@ func (store store) edit(id, text string) (List, error) {
 	})
 }
 
-// tick chooses the ideas to send. An idea that an agent finished becomes open
-// again, and keeps its worktree for the next agent.
+// tick chooses the ideas to send. An idea that was sent before becomes open again.
 func (store store) tick(id string, ticked bool) (List, error) {
 	return store.update(func(list *List) error {
 		idea, err := list.find(id)
@@ -201,11 +212,10 @@ func (store store) tick(id string, ticked bool) (List, error) {
 		if idea.live() {
 			return errors.New("an agent is still on this idea")
 		}
-		idea.Ticked = ticked
 		if ticked {
-			idea.Agent, idea.State, idea.Session, idea.PID = "", "", "", 0
-			idea.Added, idea.Removed = 0, 0
+			idea.again("")
 		}
+		idea.Ticked = ticked
 		return nil
 	})
 }
@@ -223,7 +233,7 @@ func (store store) move(id string, step int) (List, error) {
 	})
 }
 
-// remove only takes the idea off the list. Its session and worktree stay.
+// remove only takes the idea off the list. Its threads and their work stay.
 func (store store) remove(id string) (List, error) {
 	return store.update(func(list *List) error {
 		index := list.index(id)
@@ -244,6 +254,21 @@ func (store store) restore() (List, error) {
 		index := min(list.Deleted.Index, len(list.Ideas))
 		list.Ideas = slices.Insert(list.Ideas, index, list.Deleted.Idea)
 		list.Deleted = nil
+		return nil
+	})
+}
+
+func (store store) scope(id, text string) (List, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return List{}, errors.New("the scope is empty. Send it to stdin")
+	}
+	return store.update(func(list *List) error {
+		idea, err := list.find(id)
+		if err != nil {
+			return err
+		}
+		idea.Scope = text
 		return nil
 	})
 }

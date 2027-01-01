@@ -45,6 +45,24 @@ func ParseThreads(output []byte) ([]Thread, error) {
 	return threads, nil
 }
 
+// Mentions says if a text names the identifier of a ticket or an idea: ENG-1 is
+// in "Fix ENG-1", but not in "Fix ENG-12". The work on a ticket or an idea is
+// found by the identifier in the thread's name.
+func Mentions(text, identifier string) bool {
+	return regexp.MustCompile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(identifier) + `($|[^a-z0-9])`).MatchString(text)
+}
+
+// Project is the folder that the thread was started in. A thread works in a
+// worktree of it, if worktree is not empty.
+func (thread Thread) Project() (folder, worktree string) {
+	folder, name, found := strings.Cut(thread.CWD, "/.claude/worktrees/")
+	if found {
+		name, _, _ = strings.Cut(name, "/")
+		worktree = folder + "/.claude/worktrees/" + name
+	}
+	return folder, worktree
+}
+
 var startedLine = regexp.MustCompile(`(?m)^backgrounded · (\S+)`)
 
 // Start runs a background session in the folder and returns its ID.

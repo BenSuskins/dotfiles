@@ -3,7 +3,6 @@ package today
 import (
 	"cmp"
 	"path/filepath"
-	"strings"
 
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/linear"
@@ -25,8 +24,7 @@ func threadItems(threads []claude.Thread) []sdk.Item {
 			alert = "question"
 		}
 		subtitle := "Claude"
-		// A thread works in a worktree of the project it belongs to.
-		if folder, _, _ := strings.Cut(thread.CWD, "/.claude/worktrees/"); folder != "" {
+		if folder, _ := thread.Project(); folder != "" {
 			subtitle += " · " + filepath.Base(folder)
 		}
 		item := withData(sdk.Item{Title: cmp.Or(thread.Name, thread.ID), Subtitle: subtitle}, needsYou, "thread", alert, sdk.Warning)
@@ -39,9 +37,8 @@ func threadItems(threads []claude.Thread) []sdk.Item {
 // threadOf finds the newest thread with the issue's identifier in its name,
 // which Start puts there.
 func threadOf(issue linear.Issue, threads []claude.Thread) *claude.Thread {
-	mention := mentionOf(issue.Identifier)
 	for index := range threads {
-		if mention.MatchString(threads[index].Name) {
+		if claude.Mentions(threads[index].Name, issue.Identifier) {
 			return &threads[index]
 		}
 	}

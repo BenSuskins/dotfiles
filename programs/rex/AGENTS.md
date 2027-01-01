@@ -124,19 +124,19 @@ titles, is saved in `~/Library/Caches/repos/today-v2.json`, readable only by you
 ## Ideas (trial)
 
 `cmd+alt+i` opens the ideas of the repository that the focused terminal is in.
-Tick some with `space`, and send them to Claude with `c` or to Codex with `x`.
-Codex shows only where `programs.codex` is on. Enter opens the agent's session.
-[internal/ideas](internal/ideas/store.go) saves the list and follows the agents.
+It builds on the coordinator, the threads and the Linear handoff above.
+[internal/ideas](internal/ideas/store.go) saves the list and finds the threads.
 
-- Each idea gets one agent and one worktree, in `.claude/worktrees/idea-…` on a
-  branch of the same name. It starts from the remote's default branch. The block
-  hides that folder from `git status` through `.git/info/exclude`.
-- The line counts compare the worktree with the commit it started from, and
-  leave out what came in from the default branch.
-- Claude runs as a background session, so its ideas also show in the threads
-  block. Codex has none, so each idea opens a tab. Codex reports the end of a
-  turn through `notify`, which replaces your own `notify` setting in that
-  session. A turn that changed nothing counts as a question.
-- When you delete an idea, its session, worktree and branch stay. Remove them
-  with `claude rm`, `git worktree remove` and `git branch -d`.
+- `g` gives the ticked ideas, or else the selected one, to the coordinator of the
+  repository with `kit.tell_coordinator`, as Today does with a ticket. The
+  coordinator grills you first, as [coordinator.md](coordinator.md) says. It saves
+  the scope with `rex-ideas --json=scope`, and then starts its usual threads.
+  `s` shows the scope.
+- `c` starts a background session for each ticked idea at once. Use it for small
+  ideas.
+- An idea finds its threads by its identifier, such as `IDEA-7`, in the thread's
+  name. Linear tickets work the same way; see `claude.Mentions`. Threads from
+  before the idea was last sent do not count.
+- The line counts compare the worktrees of the threads with the default branch.
+- When you delete an idea, its threads and their work stay.
 - The lists are in `~/.local/state/rex-ideas`, on this Mac only.

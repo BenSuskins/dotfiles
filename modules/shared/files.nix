@@ -8,8 +8,6 @@
 
 let
   rexPrs = pkgs.callPackage ../../programs/rex/rex-prs.nix { };
-  codex = config.programs.codex;
-  codexFlag = lib.optionalString codex.enable '', "--codex=${lib.getExe codex.package}"'';
 in
 {
   # A symlink into the working copy, not a copy in the Nix store. Editing a Lua
@@ -113,13 +111,14 @@ in
         floating = true,
       }
 
-      -- Trial: ideas for each repository, to send to Claude or Codex.
+      -- Trial: ideas for each repository, to send to the coordinator or to Claude.
       rex.plugin {
         name = "com.bensuskins.ideas",
         module = "ideas",
         settings = {
-          command = { "${rexPrs}/bin/rex-ideas", "--claude=" .. claude[1]${codexFlag} },
+          command = { "${rexPrs}/bin/rex-ideas", "--claude=" .. claude[1] },
           claude = claude,
+          coordinator = "${../../programs/rex/coordinator.md}",
         },
       }
       plugins.register {
@@ -127,7 +126,7 @@ in
         title = "Toggle Ideas",
         shortcut = "cmd+alt+i",
         category = "ideas",
-        keywords = "todo claude codex agents",
+        keywords = "todo claude coordinator threads",
         flavor = "com.bensuskins.ideas.list",
         per_folder = true,
         side = "before",

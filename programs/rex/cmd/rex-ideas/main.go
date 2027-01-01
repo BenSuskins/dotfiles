@@ -1,5 +1,5 @@
 // Command rex-ideas keeps the lists of the Ideas block, and gives ideas to
-// Claude Code and Codex.
+// Claude Code.
 package main
 
 import (
@@ -12,20 +12,17 @@ import (
 )
 
 func main() {
-	var agents ideas.Agents
-	var request ideas.Request
-	flag.StringVar(&request.Kind, "json", "list", "what to do: list, add, edit, tick, move, delete, restore, send, run or finished")
+	// The Nix wrapper passes its own path, which also sets up PATH.
+	request := ideas.Request{Self: os.Args[0]}
+	flag.StringVar(&request.Kind, "json", "list", "what to do: list, add, edit, tick, move, delete, restore, scope, handoff, planned or send")
 	flag.StringVar(&request.Folder, "folder", "", "a folder in the repository that the ideas are for")
-	flag.StringVar(&request.ID, "id", "", "the idea")
+	flag.StringVar(&request.ID, "id", "", "the idea, or several with commas for handoff, planned and send")
 	flag.StringVar(&request.Text, "text", "", "the idea's text, for --json=add and --json=edit")
 	flag.BoolVar(&request.Ticked, "ticked", false, "the new value for --json=tick")
 	flag.IntVar(&request.Step, "step", 0, "places to move by for --json=move")
-	flag.StringVar(&request.Agent, "agent", "", "claude or codex, for --json=send")
-	flag.StringVar(&agents.Claude, "claude", "", "Claude Code program")
-	flag.StringVar(&agents.Codex, "codex", "", "Codex program")
+	flag.StringVar(&request.Claude, "claude", "", "Claude Code program, for --json=list and --json=send")
 	flag.Parse()
-	request.Payload = flag.Arg(0)
-	if err := agents.WriteJSON(context.Background(), os.Stdout, request); err != nil {
+	if err := ideas.WriteJSON(context.Background(), os.Stdin, os.Stdout, request); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

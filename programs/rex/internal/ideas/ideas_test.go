@@ -3,6 +3,7 @@ package ideas
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,157 +109,200 @@ func TestWorktreesShareTheList(t *testing.T) {
 	}
 }
 
-func TestClaudeFromSendToDone(t *testing.T) {
-	store, must := repository(t), must(t)
-	threads := filepath.Join(t.TempDir(), "threads")
-	program := filepath.Join(t.TempDir(), "claude")
+// fake is a Claude Code program that lists the threads in a file, and adds one
+// for each start.
+func fake(t *testing.T) (program string, threads func(lines ...string)) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "threads")
+	program = filepath.Join(t.TempDir(), "claude")
 	write(t, program, `#!/bin/sh
-if [ "$1" = agents ]; then cat '`+threads+`'; exit; fi
+if [ "$1" = agents ]; then cat '`+path+`'; exit; fi
 case "$3" in *broken*) echo 'Workspace not trusted' >&2; exit 1;; esac
+printf '%s' "$4" > "$0.brief"
 echo "backgrounded · s1 · $3"`)
-	agents := Agents{Claude: program}
+	return program, func(lines ...string) {
+		t.Helper()
+		write(t, path, "["+strings.Join(lines, ",")+"]")
+	}
+}
 
-	if _, err := agents.send(t.Context(), store, "claude"); err == nil {
+func thread(id, name, state, folder string) string {
+	return fmt.Sprintf(`{"id": %q, "kind": "background", "name": %q, "state": %q, "cwd": %q, "startedAt": %d}`,
+		id, name, state, folder, time.Now().UnixMilli())
+}
+
+func TestTheCoordinatorsThreadsBelongToTheIdea(t *testing.T) {
+	store, must := repository(t), must(t)
+	program, threads := fake(t)
+	id := must(store.add("Stack shots")).Ideas[0].ID
+	must(store.add("other"))
+	if id != "IDEA-1" {
+		t.Fatalf("the first idea is %s", id)
+	}
+	must(store.planned([]string{id}))
+	worktree := filepath.Join(store.folder, ".claude/worktrees/stacks")
+	run(t, store.folder, "git", "worktree", "add", "--quiet", "-b", "stacks", worktree)
+
+	refreshed := func() Idea { return must(refresh(t.Context(), store, program)).Ideas[0] }
+	threads(
+		thread("x1", "IDEA-12 something else", "working", store.folder),
+		thread("x2", "IDEA-1 in another repository", "working", "/elsewhere"),
+	)
+	if got := refreshed(); got.State != planning || len(got.Threads) != 0 {
+		t.Errorf("before the coordinator starts a thread: %+v", got)
+	}
+	threads(
+		thread("a1", "IDEA-1 Group shots", "blocked", worktree),
+		thread("a2", "IDEA-1 Show stacks", "working", store.folder),
+	)
+	if got := refreshed(); got.State != waiting || len(got.Threads) != 2 {
+		t.Errorf("one thread waits: %+v", got)
+	}
+
+	// One committed change, one that is not, and a new file.
+	write(t, filepath.Join(worktree, "file"), "one\n2\n")
+	run(t, worktree, "git", "commit", "--quiet", "-am", "change")
+	write(t, filepath.Join(worktree, "file"), "one\n2\n3\n")
+	write(t, filepath.Join(worktree, "new"), "a\nb")
+	threads(
+		thread("a1", "IDEA-1 Group shots", "done", worktree),
+		thread("a2", "IDEA-1 Show stacks", "stopped", store.folder),
+	)
+	if got := refreshed(); got.State != done || got.Added != 4 || got.Removed != 1 {
+		t.Errorf("the work is done: %+v", got)
+	}
+
+	// Merged work keeps its numbers, and so does a thread that was removed.
+	run(t, worktree, "git", "add", ".")
+	run(t, worktree, "git", "commit", "--quiet", "-m", "rest")
+	run(t, store.folder, "git", "merge", "--quiet", "stacks")
+	if got := refreshed(); got.Added != 4 || got.Removed != 1 {
+		t.Errorf("after the merge: %+v", got)
+	}
+	old := thread("a1", "IDEA-1 Group shots", "done", worktree)
+	threads()
+	if got := refreshed(); got.State != done || got.Added != 4 {
+		t.Errorf("after its threads were removed: %+v", got)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	must(store.tick(id, true))
+	threads(old)
+	if got := refreshed(); got.State != "" || !got.Ticked {
+		t.Errorf("a new try found the old thread: %+v", got)
+	}
+}
+
+func TestSendingToClaude(t *testing.T) {
+	store, must := repository(t), must(t)
+	program, threads := fake(t)
+	id := must(store.add("Open raw files")).Ideas[0].ID
+	must(store.scope(id, "Only two cameras"))
+	broken := must(store.add("broken")).Ideas[1].ID
+
+	if _, err := send(t.Context(), store, program, nil); err == nil {
 		t.Error("sending nothing should fail")
 	}
-	if _, err := agents.send(t.Context(), store, "codex"); err == nil {
-		t.Error("Codex is not set up, so it should fail")
+	_, err := send(t.Context(), store, program, []string{id, broken})
+	if err == nil || err.Error() != "Workspace not trusted" {
+		t.Errorf("error = %v", err)
 	}
-	id := must(store.add("Open Canon CR3 files")).Ideas[0].ID
-	must(store.add("not ticked"))
-	must(store.tick(id, true))
-	idea := must(agents.send(t.Context(), store, "claude")).Ideas[0]
-	if idea.State != working || idea.Session != "s1" || idea.Ticked {
-		t.Fatalf("sent idea = %+v", idea)
+	list := must(store.read())
+	if got := list.Ideas[0]; got.State != working || got.Ticked || len(got.Threads) != 1 || got.Threads[0].ID != "s1" {
+		t.Errorf("sent idea = %+v", got)
 	}
-	if want := filepath.Join(store.folder, ".claude/worktrees/idea-open-canon-cr3-files-"+id); idea.Folder != want {
-		t.Errorf("worktree = %s, want %s", idea.Folder, want)
+	if got := list.Ideas[1]; got.State != "" || !got.Ticked {
+		t.Errorf("idea that failed to start = %+v", got)
 	}
-	if status, _ := git(t.Context(), store.folder, "status", "--porcelain"); status != "" {
-		t.Errorf("the worktree shows in git status: %s", status)
+	if got, _ := os.ReadFile(program + ".brief"); !strings.Contains(string(got), "Only two cameras") {
+		t.Errorf("the brief leaves out the scope: %s", got)
 	}
 	if _, err := store.tick(id, true); err == nil {
-		t.Error("an idea that is being worked on cannot be sent again")
+		t.Error("an idea that is being built cannot be ticked")
+	}
+	if _, err := store.choose([]string{id}); err == nil {
+		t.Error("an idea that is being built cannot be sent again")
 	}
 
-	state := func(name string) Idea {
-		write(t, threads, `[{"id": "s1", "kind": "background", "state": "`+name+`"}]`)
-		return must(agents.refresh(t.Context(), store)).Ideas[0]
+	threads()
+	if got := must(refresh(t.Context(), store, program)).Ideas[0]; got.State != working {
+		t.Errorf("a session that is not listed yet: %+v", got)
 	}
-	if got := state("blocked"); got.State != waiting {
-		t.Errorf("blocked session: %+v", got)
+	// Claude Code may give the session another name.
+	threads(thread("s1", "Camera support", "blocked", store.folder))
+	if got := must(refresh(t.Context(), store, program)).Ideas[0]; got.State != waiting {
+		t.Errorf("the session under another name: %+v", got)
 	}
-	// One committed change, one that is not, and a new file.
-	write(t, filepath.Join(idea.Folder, "file"), "one\n2\n")
-	run(t, idea.Folder, "git", "commit", "--quiet", "-am", "change")
-	write(t, filepath.Join(idea.Folder, "file"), "one\n2\n3\n")
-	write(t, filepath.Join(idea.Folder, "new"), "a\nb")
-	if got := state("done"); got.State != done || got.Added != 4 || got.Removed != 1 {
-		t.Errorf("finished session: %+v", got)
+	must(store.update(func(list *List) error {
+		list.Ideas[0].Since = time.Now().Add(-time.Hour)
+		return nil
+	}))
+	threads()
+	if got := must(refresh(t.Context(), store, program)).Ideas[0]; got.State != stopped {
+		t.Errorf("a session that was removed: %+v", got)
+	}
+}
+
+func TestTheHandoffSavesTheScope(t *testing.T) {
+	store, must := repository(t), must(t)
+	must(store.add("stacks"))
+	must(store.scope("IDEA-1", "Earlier scope"))
+	// A shell stands in for the coordinator, and runs the command that it gets.
+	self := filepath.Join(t.TempDir(), "it's rex ideas")
+	write(t, self, `#!/bin/sh
+printf '%s|' "$@"; cat`)
+	var output bytes.Buffer
+	if err := WriteJSON(t.Context(), nil, &output, Request{Kind: "handoff", Folder: store.folder, ID: "IDEA-1", Self: self}); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Brief string }
+	if err := json.Unmarshal(output.Bytes(), &got); err != nil || !strings.Contains(got.Brief, "Earlier scope") {
+		t.Fatalf("handoff = %q, %v", got.Brief, err)
+	}
+	from, to := strings.Index(got.Brief, quote(self)), strings.LastIndex(got.Brief, "\nSCOPE\n")
+	printed, err := exec.Command("sh", "-c", got.Brief[from:to]+"\nSCOPE\n").Output()
+	if want := "--json=scope|--folder=" + store.folder + "|--id=IDEA-1|THE SCOPE OF"; err != nil || !strings.HasPrefix(string(printed), want) {
+		t.Errorf("the save command gives %q, %v, want %q", printed, err, want)
 	}
 
-	must(store.tick(id, true))
-	if again := must(agents.send(t.Context(), store, "claude")).Ideas[0]; again.Folder != idea.Folder || again.Base != idea.Base {
-		t.Errorf("the second try left the first worktree: %+v", again)
+	output.Reset()
+	request := Request{Kind: "scope", Folder: store.folder, ID: "IDEA-1"}
+	if err := WriteJSON(t.Context(), strings.NewReader(" \n"), &output, request); err == nil {
+		t.Error("an empty scope should fail")
 	}
-
-	broken := must(store.add("broken")).Ideas[2].ID
-	must(store.tick(broken, true))
-	for range 2 { // The second try finds the worktree of the first.
-		if _, err := agents.send(t.Context(), store, "claude"); err == nil || err.Error() != "Workspace not trusted" {
-			t.Errorf("error = %v", err)
-		}
-		if list, _ := store.read(); !list.Ideas[2].Ticked || list.Ideas[2].State != "" {
-			t.Errorf("idea that failed to start = %+v", list.Ideas[2])
-		}
+	if err := WriteJSON(t.Context(), strings.NewReader("New scope\n"), &output, request); err != nil {
+		t.Fatal(err)
+	}
+	if list := must(store.read()); list.Ideas[0].Scope != "New scope" {
+		t.Errorf("idea = %+v", list.Ideas[0])
 	}
 }
 
 func TestChangesLeavesOutTheDefaultBranch(t *testing.T) {
-	store, must := repository(t), must(t)
-	origin := t.TempDir()
+	store := repository(t)
+	origin, worktree := t.TempDir(), filepath.Join(t.TempDir(), "work")
 	run(t, origin, "git", "clone", "--quiet", "--bare", store.folder, ".")
 	run(t, store.folder, "git", "remote", "add", "origin", origin)
 	run(t, store.folder, "git", "fetch", "--quiet")
 	run(t, store.folder, "git", "remote", "set-head", "origin", "main")
-	idea := must(store.add("merge")).Ideas[0]
-	base, err := startingPoint(t.Context(), store.folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if idea.Folder, idea.Base, err = addWorktree(t.Context(), store.folder, base, idea); err != nil {
-		t.Fatal(err)
-	}
+	run(t, store.folder, "git", "worktree", "add", "--quiet", "-b", "work", worktree)
 	write(t, filepath.Join(store.folder, "theirs"), "1\n2\n3\n")
 	run(t, store.folder, "git", "add", "theirs")
 	run(t, store.folder, "git", "commit", "--quiet", "-m", "theirs")
 	run(t, store.folder, "git", "push", "--quiet", "origin", "main")
-	run(t, idea.Folder, "git", "merge", "--quiet", "origin/main")
-	write(t, filepath.Join(idea.Folder, "mine"), "1\n")
-	if added, removed, err := changes(t.Context(), idea); err != nil || added != 1 || removed != 0 {
+	run(t, worktree, "git", "merge", "--quiet", "origin/main")
+	write(t, filepath.Join(worktree, "mine"), "1\n")
+	if added, removed, err := changes(t.Context(), store.folder, worktree); err != nil || added != 1 || removed != 0 {
 		t.Errorf("changes() = %d, %d, %v, want 1, 0", added, removed, err)
-	}
-}
-
-func TestCodexTurns(t *testing.T) {
-	store, must := repository(t), must(t)
-	agents := Agents{Codex: "/bin/codex"}
-	id := must(store.add("idea")).Ideas[0].ID
-	must(store.tick(id, true))
-	idea := must(agents.send(t.Context(), store, "codex")).Ideas[0]
-	if idea.State != starting || idea.Folder == "" {
-		t.Fatalf("sent idea = %+v", idea)
-	}
-	command, err := codexCommand("codex", "/bin/rex-ideas", store.folder, idea)
-	if err != nil || len(command) != 4 || !strings.HasPrefix(command[2], `notify=["/bin/rex-ideas","--json=finished"`) {
-		t.Errorf("codexCommand() = %q, %v", command, err)
-	}
-
-	turn := func() Idea {
-		t.Helper()
-		if err := finished(t.Context(), store, id, `{"type": "agent-turn-complete", "thread-id": "t1"}`); err != nil {
-			t.Fatal(err)
-		}
-		return must(store.read()).Ideas[0]
-	}
-	if got := turn(); got.State != waiting || got.Session != "t1" {
-		t.Errorf("a turn without changes: %+v", got)
-	}
-	command, _ = codexCommand("codex", "self", store.folder, turn())
-	if got := strings.Join(command[3:], " "); got != "resume t1" {
-		t.Errorf("codexCommand() continues with %q", got)
-	}
-	// The tab was closed, so its process is gone.
-	if got := must(agents.refresh(t.Context(), store)).Ideas[0]; got.State != stopped {
-		t.Errorf("without a process: %+v", got)
-	}
-	write(t, filepath.Join(idea.Folder, "file"), "one\n")
-	if got := turn(); got.State != done || got.Removed != 1 {
-		t.Errorf("a turn with changes: %+v", got)
-	}
-}
-
-func TestAStartThatNeverHappensFails(t *testing.T) {
-	store, must := repository(t), must(t)
-	must(store.add("idea"))
-	must(store.update(func(list *List) error {
-		list.Ideas[0].State, list.Ideas[0].SentAt = starting, time.Now().Add(-startLimit)
-		return nil
-	}))
-	if got := must(Agents{}.refresh(t.Context(), store)).Ideas[0]; got.State != failed {
-		t.Errorf("idea = %+v", got)
 	}
 }
 
 func TestWriteJSONKeepsTheIdeasWhenClaudeFails(t *testing.T) {
 	store, must := repository(t), must(t)
 	must(store.add("idea"))
-	must(store.update(func(list *List) error {
-		list.Ideas[0].Agent, list.Ideas[0].State = "claude", working
-		return nil
-	}))
+	must(store.planned([]string{"IDEA-1"}))
 	var output bytes.Buffer
-	if err := (Agents{Claude: "/nowhere/claude"}).WriteJSON(t.Context(), &output, Request{Kind: "list", Folder: store.folder}); err != nil {
+	if err := WriteJSON(t.Context(), nil, &output, Request{Kind: "list", Folder: store.folder, Claude: "/nowhere/claude"}); err != nil {
 		t.Fatal(err)
 	}
 	var got ideasJSON

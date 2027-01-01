@@ -6,41 +6,45 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 )
 
-// Request is what the block asks for.
+// Request is what the block or the coordinator asks for.
 type Request struct {
-	Kind    string // One of the kinds of WriteJSON.
-	Folder  string // Any folder in the repository.
-	ID      string // The idea, for all kinds but list, add, restore and send.
-	Text    string // For add and edit.
-	Ticked  bool   // For tick.
-	Step    int    // The number of places to move by.
-	Agent   string // For send.
-	Payload string // The event of Codex, for finished.
+	Kind   string // One of the kinds of WriteJSON.
+	Folder string // Any folder in the repository.
+	ID     string // The idea. Handoff, planned and send take several, with commas.
+	Text   string // For add and edit.
+	Ticked bool   // For tick.
+	Step   int    // The number of places to move by.
+	Claude string // The Claude Code program, for list and send.
+	Self   string // The path of this program, for handoff.
 }
 
 type ideasJSON struct {
-	Name   string   `json:"name"`
-	Agents []string `json:"agents"`
-	Ideas  []Idea   `json:"ideas"`
-	Notice string   `json:"notice"`
+	Name   string `json:"name"`
+	Ideas  []Idea `json:"ideas"`
+	Notice string `json:"notice"`
 }
 
-// WriteJSON does what the request asks for and prints the list. Codex calls
-// finished, and run becomes Codex. Those two print nothing.
-func (agents Agents) WriteJSON(ctx context.Context, output io.Writer, request Request) error {
+// WriteJSON does what the request asks for and prints the list. Handoff prints
+// the message for the coordinator instead. Only scope reads the input.
+func WriteJSON(ctx context.Context, input io.Reader, output io.Writer, request Request) error {
 	store, err := openStore(request.Folder)
 	if err != nil {
 		return err
+	}
+	var ids []string
+	if request.ID != "" {
+		ids = strings.Split(request.ID, ",")
 	}
 	var list List
 	notice := ""
 	switch request.Kind {
 	case "list":
-		list, err = agents.refresh(ctx, store)
+		list, err = refresh(ctx, store, request.Claude)
 		if err != nil && list.Ideas != nil {
-			notice, err = "Could not check on the agents: "+err.Error(), nil
+			notice, err = "Could not check on the threads: "+err.Error(), nil
 		}
 	case "add":
 		list, err = store.add(request.Text)
@@ -54,19 +58,26 @@ func (agents Agents) WriteJSON(ctx context.Context, output io.Writer, request Re
 		list, err = store.remove(request.ID)
 	case "restore":
 		list, err = store.restore()
+	case "scope":
+		var text []byte
+		if text, err = io.ReadAll(input); err == nil {
+			list, err = store.scope(request.ID, string(text))
+		}
+	case "handoff":
+		chosen, err := store.choose(ids)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(map[string]string{"brief": handoff(store.folder, request.Self, chosen)})
+	case "planned":
+		list, err = store.planned(ids)
 	case "send":
-		list, err = agents.send(ctx, store, request.Agent)
-	case "run":
-		return agents.run(store, request.ID)
-	case "finished":
-		return finished(ctx, store, request.ID, request.Payload)
+		list, err = send(ctx, store, request.Claude, ids)
 	default:
 		return fmt.Errorf("unknown request %q", request.Kind)
 	}
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(ideasJSON{
-		Name: filepath.Base(list.Folder), Agents: agents.names(), Ideas: list.Ideas, Notice: notice,
-	})
+	return json.NewEncoder(output).Encode(ideasJSON{Name: filepath.Base(list.Folder), Ideas: list.Ideas, Notice: notice})
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -283,18 +282,12 @@ func pullOf(issue linear.Issue, pulls []sdk.Item) *sdk.Item {
 			}
 		}
 	}
-	mention := mentionOf(issue.Identifier)
 	for index := range pulls {
-		if mention.MatchString(pulls[index].Title) {
+		if claude.Mentions(pulls[index].Title, issue.Identifier) {
 			return &pulls[index]
 		}
 	}
 	return nil
-}
-
-// mentionOf matches ENG-1 in a title, but not in ENG-12.
-func mentionOf(identifier string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)(^|[^a-z0-9])` + regexp.QuoteMeta(identifier) + `($|[^a-z0-9])`)
 }
 
 func numberOf(pull sdk.Item) string {

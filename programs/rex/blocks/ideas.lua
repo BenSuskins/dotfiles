@@ -1,31 +1,31 @@
--- A list of ideas for the repository in options.cwd. Tick some and send them to
--- Claude or Codex. rex-ideas saves the list and follows the agents.
+-- A list of ideas for the repository in options.cwd. Send them to its coordinator,
+-- which grills you about the scope and then starts its threads, or straight to
+-- Claude. rex-ideas saves the list and finds the threads of each idea.
 
 local look = require("rex_look")
 local kit = require("rex_kit")
+local list = require("rex_list")
+local board = require("rex_board")
 local style, fit = look.style, look.fit
 
-local agents = {
-  claude = { name = "Claude", key = "c" },
-  codex = { name = "Codex", key = "x" },
+local buttons = {
+  { label = "Coordinator", key = "g", hint = "grill me" },
+  { label = "Claude", key = "c", hint = "build now" },
 }
 local live = { starting = true, working = true, waiting = true }
 
--- The mark of an idea that an agent has, and the line below it.
+-- The mark of an idea that was sent, and the line below it.
 local states = {
-  starting = { icon = "◐", style = style.accent, text = "Starting %s…" },
-  working = { icon = "◐", style = style.accent, text = "%s is working" },
-  waiting = { icon = "●", style = style.warning, text = "%s needs you", alert = true },
-  done = { icon = "✓", style = style.positive, text = "Done by %s", quiet = true },
-  failed = { icon = "×", style = style.negative, text = "%s failed. Tick it to try again", alert = true },
-  stopped = { icon = "−", style = style.muted, text = "%s stopped. Tick it to try again" },
+  planning = { icon = "◆", style = style.accent, text = "With the coordinator" },
+  starting = { icon = "◐", style = style.accent, text = "Starting Claude…" },
+  working = { icon = "◐", style = style.accent, text = "Claude is working" },
+  waiting = { icon = "●", style = style.warning, text = "Claude needs you", alert = true },
+  done = { icon = "✓", style = style.positive, text = "Done by Claude", quiet = true },
+  failed = { icon = "×", style = style.negative, text = "Claude failed. Tick it to try again", alert = true },
+  stopped = { icon = "−", style = style.muted, text = "Claude stopped. Tick it to try again" },
 }
 local pies = { [0] = "○", "◔", "◑", "◕", "●" }
 local open = {}
-
-local function agent_name(idea)
-  return agents[idea.agent] and agents[idea.agent].name or "The agent"
-end
 
 local function selected(self)
   for index, idea in ipairs(self.cache.ideas) do
@@ -64,7 +64,7 @@ local function show(self, loaded)
   local _, index = selected(self)
   local cache = self.cache
   cache.ideas, cache.name = loaded.ideas, loaded.name
-  cache.agents, cache.notice, cache.error = loaded.agents, loaded.notice, nil
+  cache.notice, cache.error = loaded.notice, nil
   cache.ready = true
   for _, idea in ipairs(cache.ideas) do
     if idea.id == self.state.selected then
@@ -113,62 +113,73 @@ local function refresh(self)
   end
 end
 
--- Codex runs in a tab. The program behind it starts or continues its session.
-local function open_codex(self, idea, behind)
-  local opened, err = kit.open_tab(self, {
-    flavor = "com.superlogical.terminal.shell",
-    options = {
-      command = kit.argv(rex.settings.command, { "--json=run", "--folder=" .. self.options.cwd, "--id=" .. idea.id }),
-      cwd = idea.folder,
-      interactive = true,
-    },
-  }, idea.text, "idea " .. idea.id, behind)
-  if not opened then
-    kit.fail(self, "Could not open Codex", err)
+-- The ticked ideas, or else the selected one.
+local function chosen_ids(self)
+  local ids = {}
+  for _, idea in ipairs(self.cache.ideas) do
+    if idea.ticked then
+      ids[#ids + 1] = idea.id
+    end
+  end
+  return ids
+end
+
+-- Shows a new state until the next list arrives.
+local function mark(self, ids, state)
+  for _, idea in ipairs(self.cache.ideas) do
+    for _, id in ipairs(ids) do
+      if idea.id == id then
+        idea.ticked, idea.state = false, state
+      end
+    end
   end
 end
 
-local function send(self, agent)
-  local cache = self.cache
-  local sent, total = {}, 0
-  for _, idea in ipairs(cache.ideas) do
-    if idea.ticked then
-      sent[idea.id], total = true, total + 1
-    end
+-- Starts a background session for each ticked idea, without questions.
+local function build(self)
+  local ids = chosen_ids(self)
+  if #ids == 0 then
+    return kit.say(self, "Tick the ideas to build first, with space", style.muted)
   end
-  if total == 0 then
-    return kit.say(self, "Tick an idea first, with space", style.muted)
-  elseif cache.sending then
-    return kit.say(self, "Still sending the last ideas", style.muted)
-  end
-  cache.sending = true
-  -- The ticks must be saved first. The list after them starts the send, which
+  mark(self, ids, "starting")
+  -- The ticks must be saved first, so this waits for a list. The send itself
   -- takes long and must not hold up other changes.
   queue(self, { "--json=list" }, function()
-    for _, idea in ipairs(cache.ideas) do
-      if sent[idea.id] and idea.ticked then
-        idea.ticked, idea.agent, idea.state = false, agent, "starting"
-      end
-    end
-    request(self, { "--json=send", "--agent=" .. agent }, function(_, err)
-      cache.sending = false
+    mark(self, ids, "starting")
+    request(self, { "--json=send", "--id=" .. table.concat(ids, ",") }, function(_, err)
       if err then
         kit.fail(self, "Could not send every idea", err)
       end
-      queue(self, { "--json=list" }, function(loaded)
-        if agent ~= "codex" then
-          return
-        end
-        self:after(0, function()
-          for _, idea in ipairs(loaded.ideas) do
-            if sent[idea.id] and idea.state == "starting" then
-              open_codex(self, idea, total > 1)
-            end
-          end
-          self:redraw()
-        end)
-      end)
-    end, { timeout = 240, keep = true })
+      refresh(self)
+    end, { timeout = 200, keep = true })
+  end)
+end
+
+-- The same handoff as for a Linear ticket in the Today block. only leaves out
+-- the ticked ideas and takes the selected one.
+local function grill(self, only)
+  local ids, idea = only and {} or chosen_ids(self), selected(self)
+  if #ids == 0 then
+    if not idea then
+      return kit.say(self, "Add an idea first", style.muted)
+    elseif live[idea.state] then
+      return kit.say(self, "Claude is already building it. Press enter to talk to it", style.muted)
+    end
+    ids = { idea.id }
+  end
+  local argument = "--id=" .. table.concat(ids, ",")
+  request(self, { "--json=handoff", argument }, function(work, err)
+    if not work then
+      return kit.fail(self, "Could not reach the coordinator", err)
+    end
+    self:after(0, function()
+      local settings = { claude = rex.settings.claude, instructions = rex.settings.coordinator }
+      if kit.tell_coordinator(self, settings, self.options.cwd, work.brief) then
+        mark(self, ids, "planning")
+        queue(self, { "--json=planned", argument })
+      end
+      self:redraw()
+    end)
   end)
 end
 
@@ -205,18 +216,18 @@ end
 
 local function toggle(self, idea)
   if live[idea.state] then
-    return kit.say(self, agent_name(idea) .. " is still on it. Press enter to look", style.muted)
+    return kit.say(self, "Claude is still on it. Press enter to look", style.muted)
   end
   idea.ticked = not idea.ticked
   if idea.ticked then
-    idea.state, idea.agent = "", ""
+    idea.state = ""
   end
   queue(self, { "--json=tick", "--id=" .. idea.id, "--ticked=" .. tostring(idea.ticked) })
 end
 
 local function edit(self, idea)
   if live[idea.state] then
-    kit.say(self, agent_name(idea) .. " already has this idea. Press enter to talk to it", style.muted)
+    kit.say(self, "Claude already has this idea. Press enter to talk to it", style.muted)
   else
     write(self, idea)
   end
@@ -241,15 +252,37 @@ local function delete(self, idea)
   kit.say(self, "Deleted. Press u to bring it back", style.muted)
 end
 
+local function open_thread(self, thread)
+  kit.open_thread(self, rex.settings.claude, thread.id, thread.name, thread.cwd)
+end
+
 local function open_idea(self, idea)
-  if idea.agent == "" then
+  if idea.state == "" then
     edit(self, idea)
-  elseif idea.state == "starting" then
-    kit.say(self, agent_name(idea) .. " is still starting", style.muted)
-  elseif idea.agent == "codex" then
-    open_codex(self, idea)
+  elseif #idea.threads == 1 then
+    open_thread(self, idea.threads[1])
+  elseif #idea.threads > 1 then
+    local options = {}
+    for index, thread in ipairs(idea.threads) do
+      options[index] = { label = states[thread.state].icon .. " " .. thread.name, value = thread }
+    end
+    list.pick(self, "Threads for “" .. idea.text .. "”", options, "open", nil, function(thread)
+      self:after(0, function() open_thread(self, thread) end)
+    end)
+  elseif idea.state == "planning" then
+    if not kit.focus(self, kit.coordinator_label(self.options.cwd)) then
+      kit.say(self, "The coordinator was closed. Press g to ask again", style.muted)
+    end
   else
-    kit.open_thread(self, rex.settings.claude, idea.session, idea.text, idea.folder)
+    kit.say(self, "It has no thread to open", style.muted)
+  end
+end
+
+local function read_scope(self, idea)
+  if idea.scope == "" then
+    kit.say(self, "No scope yet. Press g to agree on one", style.muted)
+  else
+    self.cache.reading = { idea = idea, top = 0 }
   end
 end
 
@@ -257,14 +290,6 @@ local function step(by)
   return function(self)
     local _, index = selected(self)
     select(self, index + by)
-  end
-end
-
-local function offers(self, name)
-  for _, agent in ipairs(self.cache.agents) do
-    if agent == name then
-      return true
-    end
   end
 end
 
@@ -277,16 +302,11 @@ local keys = {
   a = function(self) write(self) end,
   u = function(self) queue(self, { "--json=restore" }) end,
   r = refresh,
+  g = grill,
+  c = build,
   q = function(self) self:close() end,
 }
 keys.k, keys.j = keys.up, keys.down
-for name, agent in pairs(agents) do
-  keys[agent.key] = function(self)
-    if offers(self, name) then
-      send(self, name)
-    end
-  end
-end
 
 -- These get the selected idea.
 local idea_keys = {
@@ -294,6 +314,7 @@ local idea_keys = {
   e = edit,
   d = delete,
   enter = open_idea,
+  s = read_scope,
   K = move(-1),
   J = move(1),
 }
@@ -301,6 +322,22 @@ local idea_keys = {
 idea_keys[" "] = idea_keys.space
 idea_keys["shift+k"], idea_keys["shift+j"] = idea_keys.K, idea_keys.J
 idea_keys["shift+up"], idea_keys["shift+down"] = idea_keys.K, idea_keys.J
+
+local function read_key(self, key)
+  local reading = self.cache.reading
+  if key == "down" or key == "j" then
+    reading.top = reading.top + 1
+  elseif key == "up" or key == "k" then
+    reading.top = reading.top - 1
+  elseif key == "space" or key == " " or key == "pagedown" then
+    reading.top = reading.top + 10
+  elseif key == "g" then
+    self.cache.reading = nil
+    grill(self, true)
+  else
+    self.cache.reading = nil
+  end
+end
 
 local function press(self, key)
   local idea = selected(self)
@@ -329,6 +366,8 @@ local function layout(self, width, height)
     end
     if state then
       rows[#rows + 1] = { idea = idea, state = state }
+    elseif idea.scope ~= "" then
+      rows[#rows + 1] = { idea = idea, scoped = true }
     end
   end
   local adding = cache.editing and not cache.editing.id
@@ -381,8 +420,10 @@ local function draw_list(self, frame)
       if not row.field then
         frame:print(5, y, style.muted("Add an idea"))
       end
+    elseif row.scoped then
+      frame:print(5, y, style.muted("Scope agreed"))
     elseif row.state then
-      local text = fit(row.state.text:format(agent_name(idea)), frame.width - 6)
+      local text = fit(row.state.text, frame.width - 6)
       local x = frame:print(5, y, (row.state.alert and row.state.style or style.muted)(text))
       draw_changes(frame, x, y, idea)
     elseif idea then
@@ -405,6 +446,25 @@ local function draw_list(self, frame)
     if row.field then
       draw_field(self, frame, y)
     end
+  end
+end
+
+local function draw_scope(self, frame)
+  local reading = self.cache.reading
+  local lines = rex.text.wrap(reading.idea.text, frame.width - 4)
+  local title = #lines
+  lines[#lines + 1] = ""
+  for line in (reading.idea.scope .. "\n"):gmatch("(.-)\r?\n") do
+    line = line:gsub("\t", "  "):gsub("%c", "")
+    for _, part in ipairs(line == "" and { "" } or rex.text.wrap(line, frame.width - 4)) do
+      lines[#lines + 1] = part
+    end
+  end
+  reading.top = math.max(0, math.min(reading.top, #lines - frame.height))
+  for y = 1, math.min(frame.height, #lines - reading.top) do
+    local index = y + reading.top
+    local line = lines[index]
+    frame:print(3, y, (index <= title or line:match("^#")) and style.heading(line) or line)
   end
 end
 
@@ -432,19 +492,19 @@ local function usual_hints(self)
   end
   return {
     { "a", "add" },
-    idea.agent ~= "" and { "enter", "open" } or { "e", "edit" },
+    idea.state ~= "" and { "enter", "open" } or { "e", "edit" },
     { "space", "tick" },
     { "d", "delete" },
     { "K", "move up" },
     { "J", "move down" },
-    { "q", "close" },
+    idea.scope ~= "" and { "s", "scope" } or { "q", "close" },
   }
 end
 
-local function draw_footer(self, frame, hints, buttons, most)
+local function draw_footer(self, frame, hints, tall)
   local cache = self.cache
   look.rule(frame, 1)
-  local number = ticked(self)
+  local number = cache.reading and 0 or ticked(self)
   local line, line_style = "", style.muted
   if cache.feedback then
     line, line_style = cache.feedback.text, cache.feedback.style
@@ -452,26 +512,31 @@ local function draw_footer(self, frame, hints, buttons, most)
     line, line_style = cache.error or cache.notice, style.warning
   elseif number > 0 then
     line = "Send " .. number .. (number == 1 and " ticked idea to" or " ticked ideas to")
-  elseif #cache.agents > 0 then
-    line = "Tick ideas to send them to"
+  elseif #cache.ideas > 0 then
+    line = "Send this idea to"
   end
   frame:print(3, 2, line_style(fit(line, frame.width - 4)))
   cache.buttons = {}
   local y = 3
-  if buttons then
+  if tall then
     local x = 3
-    for index, name in ipairs(cache.agents) do
-      local agent = agents[name]
-      local after = look.button(frame, x, y, agent.name, agent.key, index == 1, number == 0)
-      cache.buttons[index] = { from = x, to = after - 1, agent = name }
+    for index, button in ipairs(buttons) do
+      -- Claude starts at once, so it only takes ticked ideas.
+      local off = #cache.ideas == 0 or button.key == "c" and number == 0
+      local after = look.button(frame, x, y, button.label, button.key, index == 1, off)
+      cache.buttons[index] = { from = x, to = after - 1, key = button.key }
       x = after + 2
     end
     y = 7
   end
-  if cache.editing then
+  if cache.picker then
+    hints = cache.picker.hints
+  elseif cache.reading then
+    hints = { { "↑ ↓", "scroll" }, { "g", "grill me" }, { "esc", "back" } }
+  elseif cache.editing then
     hints = { { "enter", cache.editing.id and "save" or "add" }, { "esc", cache.editing.id and "cancel" or "done" } }
   end
-  look.hints(frame, y, hints, most)
+  look.hints(frame, y, hints, tall and 3 or 1)
 end
 
 local function draw(self, frame)
@@ -481,21 +546,23 @@ local function draw(self, frame)
   end
   local hints = usual_hints(self)
   local tall = frame.height >= 24
-  local buttons = #cache.agents > 0 and tall
-  if not buttons and ticked(self) > 0 then
-    for index, name in ipairs(cache.agents) do
-      table.insert(hints, index, { agents[name].key, agents[name].name })
+  if not tall then
+    for index, button in ipairs(buttons) do
+      table.insert(hints, index, { button.key, button.hint })
     end
   end
-  local most = tall and 3 or 1
   local header, body = frame:cut_top(3)
-  local content, footer = body:cut_bottom((buttons and 6 or 2) + look.hint_height(hints, frame.width, most))
+  local content, footer = body:cut_bottom((tall and 6 or 2) + look.hint_height(hints, frame.width, tall and 3 or 1))
   draw_header(self, header)
-  draw_footer(self, footer, hints, buttons, most)
+  draw_footer(self, footer, hints, tall)
   cache.list_top, cache.footer_top = 3, frame.height - footer.height
   if not cache.ready then
     content:print(3, 1, (cache.error and style.negative or style.muted)(
       fit(cache.error and "× " .. cache.error .. "  (r to retry)" or "Loading ideas…", frame.width - 4)))
+  elseif cache.picker then
+    board.draw_picker(cache.picker, content)
+  elseif cache.reading then
+    draw_scope(self, content)
   else
     draw_list(self, content)
   end
@@ -503,6 +570,9 @@ end
 
 local function mouse(self, event)
   local cache = self.cache
+  if cache.picker or cache.reading then
+    return
+  end
   if event.kind == "wheel" and not cache.editing then
     step(event.dy > 0 and 1 or -1)(self)
   elseif event.kind ~= "press" or not cache.ready then
@@ -511,7 +581,7 @@ local function mouse(self, event)
     local y = event.y - cache.footer_top
     for _, button in ipairs(cache.buttons) do
       if y >= 3 and y <= 5 and event.x >= button.from and event.x <= button.to then
-        send(self, button.agent)
+        keys[button.key](self)
       end
     end
   else
@@ -531,11 +601,11 @@ end
 rex.block_type {
   name = "com.bensuskins.ideas.list",
   title = "Ideas",
-  description = "Ideas for a repository, to send to Claude or Codex. Takes options.cwd.",
+  description = "Ideas for a repository, to send to the coordinator or to Claude. Takes options.cwd.",
 
   create = function(self)
     local cache = self.cache
-    cache.ideas, cache.agents, cache.queue = {}, {}, {}
+    cache.ideas, cache.queue = {}, {}
     if not self.options.cwd then
       cache.error = "open this block with options.cwd"
       return
@@ -551,7 +621,11 @@ rex.block_type {
 
   key = function(self, event)
     local cache = self.cache
-    if cache.editing then
+    if cache.picker then
+      board.picker_key(self, event.key)
+    elseif cache.reading then
+      read_key(self, event.key)
+    elseif cache.editing then
       if event.key == "esc" then
         cache.editing = nil
       elseif event.key == "enter" then
@@ -584,7 +658,7 @@ rex.block_type {
   draw = draw,
 }
 
--- Agents change often, and the list of another pane or Mac app rarely.
+-- Threads change often, and the list itself rarely from elsewhere.
 local ticks = 0
 rex.every(3, function()
   ticks = ticks + 1
