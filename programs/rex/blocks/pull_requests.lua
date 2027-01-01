@@ -48,7 +48,7 @@ end
 -- Short words for what the author has to fix.
 local problems = {
   ["CI failed"] = "CI failed",
-  ["Changes requested"] = "changes",
+  ["Changes requested"] = "changes requested",
   ["Merge conflicts"] = "conflicts",
 }
 

@@ -1,13 +1,14 @@
 -- Solid cards: the rows of every list and board. A card says its status once,
--- with a colored icon and a word on why. Only the selected card has a colored
+-- with a colored icon and a few words below the title. Only the selected card has a colored
 -- edge, and it opens to show its time and its buttons.
 --
 -- A card is a table with these fields:
 --
 --   title, subtitle   the subtitle is one line, and the title up to `most`
 --   tone, icon        what its color means, a name in look.tones
---   chip              { text, tone }, a short word on why it is here
---   time              for the selected card, if no chip is on the same line
+--   reason            { text, tone }, a few words on why it is here. They come
+--                     before the subtitle
+--   time              for the selected card, if there is room
 --   quiet             finished or blocked, so it is dimmed
 --   ticked, selected
 --   buttons           for the selected card, each { key, label, tone }
@@ -58,9 +59,11 @@ local function edge(frame, x, y, width, background, side, half)
   end
 end
 
-local function chip_part(chip)
-  local tone = tones[chip[2]]
-  return { " " .. chip[1], tone.loud and tone.color or color.gray }
+-- Why the card is here, at the start of its second line. Only what needs
+-- attention has a color.
+local function reason_part(card)
+  local text, tone = card.reason[1], tones[card.reason[2]]
+  return { text:sub(1, 1):upper() .. text:sub(2), tone.loud and not card.quiet and tone.color or color.gray }
 end
 
 -- The buttons that fit in this width, each with its part of the line.
@@ -106,7 +109,7 @@ function cards.pill_room(width)
   return width - indent
 end
 
--- Wraps the title and decides where the chip goes. most is the number of lines
+-- Wraps the title and decides which rows there are. most is the number of lines
 -- that a title may take, and padded adds half a row below the text.
 local function measure(card, width, most, padded)
   local room = width - indent
@@ -119,15 +122,12 @@ local function measure(card, width, most, padded)
     lines = { (table.unpack or unpack)(lines, 1, most - 1) }
     lines[most] = fit(table.concat(rest, " "), room)
   end
-  local chip = card.chip and card.chip[1] ~= "" and chip_part(card.chip)
-  -- The chip is easiest to find beside a short title.
-  local beside = chip and #lines == 1 and width_of(lines[1]) + width_of(chip[1]) + 1 <= room
-  local has_notes = card.subtitle or card.selected and card.time or chip and not beside
+  local reason = card.reason and reason_part(card)
+  local has_notes = reason or card.subtitle or card.selected and card.time
   local open = card.selected and card.buttons and #card.buttons > 0
   return {
     lines = lines,
-    chip = chip,
-    beside = beside,
+    reason = reason,
     notes = has_notes,
     open = open,
     padded = padded or open,
@@ -159,27 +159,23 @@ function cards.draw(frame, x, y, width, card, most, padded)
       { icon, card.ticked and color.cyan or tone.color, true },
       { " ", color.ink },
       { text, ink, card.selected },
-    }, { shape.beside and index == 1 and shape.chip or { "", color.ink }, { " ", color.ink } })
+    }, { { " ", color.ink } })
   end
   if shape.notes then
     y = y + 1
-    local right = {}
-    if shape.chip and not shape.beside then
-      right = { { " ", color.ink }, shape.chip }
-    elseif card.selected and (card.time or "") ~= "" then
-      right = { { "  " .. card.time, color.gray } }
+    local left, right = { slab, { "   ", color.ink } }, { { " ", color.ink } }
+    local subtitle, room = card.subtitle or "", width - indent
+    if shape.reason then
+      shape.reason[1] = fit(shape.reason[1], room)
+      room = room - width_of(shape.reason[1])
+      left[#left + 1] = shape.reason
+      subtitle = subtitle ~= "" and " · " .. subtitle or ""
     end
-    right[#right + 1] = { " ", color.ink }
-    local room = width - 4
-    for _, part in ipairs(right) do
-      room = room - width_of(part[1])
+    left[#left + 1] = { subtitle, color.gray, flex = true }
+    local time = card.selected and (card.time or "") ~= "" and "  " .. card.time
+    if time and width_of(subtitle .. time) <= room then
+      table.insert(right, 1, { time, color.gray })
     end
-    -- A few letters of a subtitle say nothing, and it goes before the chip.
-    local subtitle = card.subtitle or ""
-    if room < math.min(12, width_of(subtitle)) then
-      subtitle = ""
-    end
-    local left = { slab, { "   ", color.ink }, { subtitle, color.gray, flex = true } }
     line(frame, x, y, width, background, left, right)
   end
   if shape.open then

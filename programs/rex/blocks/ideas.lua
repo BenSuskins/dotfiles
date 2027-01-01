@@ -267,7 +267,8 @@ list.block {
     local state = states[idea.state]
     return {
       title = idea.text,
-      subtitle = state.text and idea.id .. " · " .. state.text or idea.id,
+      subtitle = idea.id,
+      alert = state.text,
       icon = state.icon,
     }
   end,

@@ -544,7 +544,7 @@ local function make_card(spec, self, index, on_board)
     subtitle = on_board and row.card or row.subtitle,
     tone = row.tone or group.tone,
     icon = row.icon or not row.tone and group.icon or nil,
-    chip = (row.alert or "") ~= "" and { row.alert, alert_tone } or nil,
+    reason = (row.alert or "") ~= "" and { row.alert, alert_tone } or nil,
     time = row.time,
     quiet = group.quiet,
     ticked = is_ticked(spec, self, item),

@@ -260,7 +260,7 @@ func pullAlert(pull sdk.Item) (string, sdk.Tone) {
 		return "", sdk.Neutral
 	}
 	var problems []string
-	for _, problem := range [][2]string{{"CI failed", "CI failed"}, {"Changes requested", "changes"}, {"Merge conflicts", "conflicts"}} {
+	for _, problem := range [][2]string{{"CI failed", "CI failed"}, {"Changes requested", "changes requested"}, {"Merge conflicts", "conflicts"}} {
 		if has(pull, problem[0]) {
 			problems = append(problems, problem[1])
 		}

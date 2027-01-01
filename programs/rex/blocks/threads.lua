@@ -64,8 +64,8 @@ list.block {
     local position = group_of_state[thread.state] or 6
     return {
       title = thread.name or thread.id,
-      subtitle = groups[position].label .. " · " .. age(thread.startedAt),
-      alert = waiting_labels[thread.waitingFor],
+      subtitle = age(thread.startedAt),
+      alert = waiting_labels[thread.waitingFor] or groups[position].label,
     }
   end,
 

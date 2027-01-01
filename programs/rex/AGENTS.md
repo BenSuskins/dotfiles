@@ -67,8 +67,8 @@ its own look and helper processes, so the blocks do not use it.
 
 ### The look of a list
 
-Each item is a quiet solid card. A colored icon gives its state, and a word at
-the right says why if it needs attention. Do not repeat the state anywhere else:
+Each item is a quiet solid card. A colored icon gives its state, and the
+line below the title starts with the reason, such as "CI failed". Do not repeat the state anywhere else:
 Ben found bars, filled badges and counts in every color too busy. Only the
 selected card has a colored edge, its time and its buttons.
 Every block uses a color for the same thing:
