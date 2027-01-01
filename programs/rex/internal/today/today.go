@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +78,6 @@ func (source Source) PrepareList(ctx context.Context) sdk.ListRefresh {
 				group.Go(func() { found.threads, failures[3] = claude.Threads(ctx, source.Claude) })
 			}
 			group.Wait()
-			found.changes = changesOf(ctx, found)
 
 			list := sdk.List{Items: arrange(found, now), UpdatedAt: now}
 			complete, err := describe(&list, more, failures)
@@ -139,35 +137,6 @@ type inputs struct {
 	issues        []linear.Issue
 	mine, reviews []sdk.Item
 	threads       []claude.Thread
-	changes       map[string]lineCount // By the ID of the thread.
-}
-
-type lineCount struct{ added, removed int }
-
-// changesOf counts the lines of the finished threads that belong to an issue.
-func changesOf(ctx context.Context, found inputs) map[string]lineCount {
-	counts := map[string]lineCount{}
-	var lock sync.Mutex
-	var group sync.WaitGroup
-	for _, issue := range found.issues {
-		agent := threadOf(issue, found.threads)
-		if agent == nil || agent.State != "done" {
-			continue
-		}
-		folder, worktree := agent.Project()
-		if worktree == "" {
-			continue
-		}
-		group.Go(func() {
-			if added, removed, err := claude.Changes(ctx, folder, worktree); err == nil {
-				lock.Lock()
-				defer lock.Unlock()
-				counts[agent.ID] = lineCount{added, removed}
-			}
-		})
-	}
-	group.Wait()
-	return counts
 }
 
 // arrange chooses what to show, in which group, and why. An issue and its open
@@ -184,14 +153,7 @@ func arrange(found inputs, now time.Time) []sdk.Item {
 		if pull != nil {
 			linked[pull.URL] = true
 		}
-		agent := threadOf(issue, found.threads)
-		item := issueItem(issue, pull, agent, now)
-		if agent != nil {
-			if count := found.changes[agent.ID]; count.added+count.removed > 0 {
-				item.Data["added"], item.Data["removed"] = strconv.Itoa(count.added), strconv.Itoa(count.removed)
-			}
-		}
-		items = append(items, item)
+		items = append(items, issueItem(issue, pull, threadOf(issue, found.threads), now))
 	}
 	for _, pull := range found.mine {
 		if alert, tone := pullAlert(pull); alert != "" && !linked[pull.URL] {

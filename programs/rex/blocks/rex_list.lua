@@ -18,10 +18,10 @@
 --   ordered                    keeps the order of the items. Folded groups still
 --                              go last
 --   id(item)                   what identifies an item. Its url, if left out
---   row(item)                  { title, subtitle, alert, alert_tone, time,
---                              result }. tone and icon replace those of the
---                              group, and card is a shorter subtitle for the
---                              board. See rex_cards.lua
+--   row(item)                  { title, subtitle, alert, alert_tone, time }.
+--                              tone and icon replace those of the group, and
+--                              card is a shorter subtitle for the board. See
+--                              rex_cards.lua
 --   list(self, done)           loads { items, notice, updated_at }. An answer
 --                              without list or error changes nothing
 --   saved(self, done)          optional, the same from the last run
@@ -546,7 +546,6 @@ local function make_card(spec, self, index, on_board)
     icon = row.icon or not row.tone and group.icon or nil,
     chip = (row.alert or "") ~= "" and { row.alert, alert_tone } or nil,
     time = row.time,
-    result = row.result,
     quiet = group.quiet,
     ticked = is_ticked(spec, self, item),
     selected = index == self.cache.selected,

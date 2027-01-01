@@ -1,6 +1,6 @@
 -- Solid cards: the rows of every list and board. A card says its status once,
 -- with a colored icon and a word on why. Only the selected card has a colored
--- edge, and it opens to show its time, the changed lines and its buttons.
+-- edge, and it opens to show its time and its buttons.
 --
 -- A card is a table with these fields:
 --
@@ -8,8 +8,6 @@
 --   tone, icon        what its color means, a name in look.tones
 --   chip              { text, tone }, a short word on why it is here
 --   time              for the selected card, if no chip is on the same line
---   result            { added, removed }, the lines that were changed, for the
---                     selected card
 --   quiet             finished or blocked, so it is dimmed
 --   ticked, selected
 --   buttons           for the selected card, each { key, label, tone }
@@ -124,7 +122,7 @@ local function measure(card, width, most, padded)
   local chip = card.chip and card.chip[1] ~= "" and chip_part(card.chip)
   -- The chip is easiest to find beside a short title.
   local beside = chip and #lines == 1 and width_of(lines[1]) + width_of(chip[1]) + 1 <= room
-  local has_notes = card.subtitle or card.selected and (card.result or card.time) or chip and not beside
+  local has_notes = card.subtitle or card.selected and card.time or chip and not beside
   local open = card.selected and card.buttons and #card.buttons > 0
   return {
     lines = lines,
@@ -176,19 +174,12 @@ function cards.draw(frame, x, y, width, card, most, padded)
     for _, part in ipairs(right) do
       room = room - width_of(part[1])
     end
-    -- A few letters of a subtitle say nothing, and it goes before the chip. The
-    -- numbers go before the subtitle loses its start.
+    -- A few letters of a subtitle say nothing, and it goes before the chip.
     local subtitle = card.subtitle or ""
-    local least = math.min(12, width_of(subtitle))
-    if room < least then
-      subtitle, least = "", 0
+    if room < math.min(12, width_of(subtitle)) then
+      subtitle = ""
     end
     local left = { slab, { "   ", color.ink }, { subtitle, color.gray, flex = true } }
-    if card.selected and card.result and room >= least + width_of(card.result.added .. card.result.removed) + 5 then
-      local gap = subtitle ~= "" and "  " or ""
-      left[#left + 1] = { gap .. "+" .. card.result.added, color.green, true }
-      left[#left + 1] = { " −" .. card.result.removed, color.pink, true }
-    end
     line(frame, x, y, width, background, left, right)
   end
   if shape.open then

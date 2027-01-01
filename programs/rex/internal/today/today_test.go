@@ -127,11 +127,10 @@ func TestThreads(t *testing.T) {
 func TestFinishedThread(t *testing.T) {
 	found := inputs{
 		threads: []claude.Thread{{ID: "a", Name: "E-1 Fix", State: "done"}},
-		changes: map[string]lineCount{"a": {14, 1}},
 		issues:  issues(t, `[{"identifier":"E-1","state":{"name":"Doing","type":"started"}}]`),
 	}
 	item := arrange(found, now)[0]
-	if item.Data["group"] != needsYou || item.Data["alert"] != "Claude finished" || item.Data["added"] != "14" || item.Data["removed"] != "1" {
+	if item.Data["group"] != needsYou || item.Data["alert"] != "Claude finished" {
 		t.Errorf("finished issue = %+v", item)
 	}
 	// What else needs the person wins, and the state moves to the subtitle.

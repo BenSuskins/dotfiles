@@ -70,7 +70,7 @@ its own look and helper processes, so the blocks do not use it.
 Each item is a quiet solid card. A colored icon gives its state, and a word at
 the right says why if it needs attention. Do not repeat the state anywhere else:
 Ben found bars, filled badges and counts in every color too busy. Only the
-selected card has a colored edge, its time, its line counts and its buttons.
+selected card has a colored edge, its time and its buttons.
 Every block uses a color for the same thing:
 
 | Tone       | Color | Meaning                         |
@@ -186,6 +186,5 @@ starts the session. To add them to a block, answer `--json=folders`, `start` and
 - `i` adds an idea from any list, and `e` edits one here. `--json=folders` names
   the repositories.
 - Threads from before the idea was last sent do not count for it.
-- The line counts compare the worktrees of the threads with the default branch.
 - When you delete an idea, its threads and their work stay.
 - The lists are in `~/.local/state/rex-ideas`, on this Mac only.

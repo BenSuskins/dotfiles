@@ -203,7 +203,6 @@ list.block {
       alert = data.alert,
       alert_tone = data.tone,
       time = data.time or is_pull and item.subtitle:match("updated (.+)$") or nil,
-      result = data.added and { added = data.added, removed = data.removed } or nil,
     }
   end,
 

@@ -269,7 +269,6 @@ list.block {
       title = idea.text,
       subtitle = state.text and idea.id .. " · " .. state.text or idea.id,
       icon = state.icon,
-      result = idea.added + idea.removed > 0 and { added = idea.added, removed = idea.removed } or nil,
     }
   end,
 

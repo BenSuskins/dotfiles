@@ -148,7 +148,7 @@ func refresh(ctx context.Context, store store, program string) (List, error) {
 	}
 	current := map[string]Idea{}
 	for _, idea := range before.Ideas {
-		if next := follow(ctx, store.folder, idea, threads); sent(idea) && !reflect.DeepEqual(next, idea) {
+		if next := follow(store.folder, idea, threads); sent(idea) && !reflect.DeepEqual(next, idea) {
 			current[idea.ID] = next
 		}
 	}
@@ -159,7 +159,7 @@ func refresh(ctx context.Context, store store, program string) (List, error) {
 		for index, idea := range list.Ideas {
 			// Another process may have sent the idea again meanwhile.
 			if next, ok := current[idea.ID]; ok && idea.Since.Equal(next.Since) {
-				idea.State, idea.Threads, idea.Added, idea.Removed = next.State, next.Threads, next.Added, next.Removed
+				idea.State, idea.Threads = next.State, next.Threads
 				list.Ideas[index] = idea
 			}
 		}
@@ -167,11 +167,10 @@ func refresh(ctx context.Context, store store, program string) (List, error) {
 	})
 }
 
-func follow(ctx context.Context, repository string, idea Idea, threads []claude.Thread) Idea {
+func follow(repository string, idea Idea, threads []claude.Thread) Idea {
 	found := []Thread{}
-	added, removed := 0, 0
 	for _, thread := range threads {
-		folder, worktree := thread.Project()
+		folder, _ := thread.Project()
 		known := slices.ContainsFunc(idea.Threads, func(old Thread) bool { return old.ID == thread.ID })
 		here := folder == repository || strings.HasPrefix(folder, repository+"/")
 		recent := thread.StartedAt >= idea.Since.UnixMilli()
@@ -181,11 +180,6 @@ func follow(ctx context.Context, repository string, idea Idea, threads []claude.
 		found = append(found, Thread{
 			ID: thread.ID, Name: cmp.Or(thread.Name, thread.ID), CWD: thread.CWD, State: cmp.Or(threadStates[thread.State], working),
 		})
-		if worktree != "" {
-			if more, fewer, err := claude.Changes(ctx, repository, worktree); err == nil {
-				added, removed = added+more, removed+fewer
-			}
-		}
 	}
 	if len(found) == 0 {
 		switch age := time.Since(idea.Since); {
@@ -202,11 +196,6 @@ func follow(ctx context.Context, repository string, idea Idea, threads []claude.
 			idea.State = state
 			break
 		}
-	}
-	// Merged work no longer differs from the default branch, so keep the numbers
-	// it had before.
-	if added+removed > 0 {
-		idea.Added, idea.Removed = added, removed
 	}
 	return idea
 }
