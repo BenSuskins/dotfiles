@@ -40,7 +40,7 @@ func newCommand() *cobra.Command {
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.PersistentFlags().IntVarP(&jobs, "jobs", "j", 8, "Maximum number of repositories to process at once")
-	add := func(name, description string, work operation) *cobra.Command {
+	add := func(name, description string, show view, work operation) *cobra.Command {
 		command := &cobra.Command{
 			Use:   name,
 			Short: description,
@@ -57,17 +57,18 @@ func newCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return run(command.Context(), command.OutOrStdout(), targets, jobs, work)
+				return run(command.Context(), command.OutOrStdout(), targets, jobs, work, show)
 			},
 		}
 		root.AddCommand(command)
 		return command
 	}
-	add("branch", "Show the current branch in each checkout", showBranch)
-	pullCommand := add("pull", "Fast-forward each current branch from its upstream", func(ctx context.Context, repo repository) result {
+	add("branch", "Show the current branch in each checkout", viewBranches, showBranch)
+	add("status", "Fetch, then show what each checkout has to commit, push or pull", viewStatus, showStatus)
+	pullCommand := add("pull", "Fast-forward each current branch from its upstream", viewUpdates, func(ctx context.Context, repo repository) result {
 		return pull(ctx, repo, forcePull)
 	})
-	mainCommand := add("main", "Switch to each remote's default branch and fast-forward", func(ctx context.Context, repo repository) result {
+	mainCommand := add("main", "Switch to each remote's default branch and fast-forward", viewUpdates, func(ctx context.Context, repo repository) result {
 		outcome := switchToDefault(ctx, repo, forceMain)
 		outcome.branch = ""
 		return outcome
@@ -75,7 +76,7 @@ func newCommand() *cobra.Command {
 	const forceDescription = "Discard staged and unstaged changes and remove untracked files before updating (keeps ignored files)"
 	pullCommand.Flags().BoolVar(&forcePull, "force", false, forceDescription)
 	mainCommand.Flags().BoolVar(&forceMain, "force", false, forceDescription)
-	pruneCommand := add("prune", "Preview cleanup of merged worktrees, their branches, and stale remote-tracking refs", func(ctx context.Context, repo repository) result {
+	pruneCommand := add("prune", "Preview cleanup of merged worktrees, their branches, and stale remote-tracking refs", viewCleanup, func(ctx context.Context, repo repository) result {
 		return prune(ctx, repo, pruneOptions{deleteItems: deleteItems, force: force}, githubMerged)
 	})
 	pruneCommand.Flags().BoolVar(&deleteItems, "delete", false, "Apply eligible worktree, local branch, and ref removals")
@@ -86,6 +87,6 @@ func newCommand() *cobra.Command {
 		}
 		return nil
 	}
-	add("prs", "List your open GitHub pull requests for each checkout", showPullRequests)
+	add("prs", "List your open GitHub pull requests for each checkout", viewPullRequests, showPullRequests)
 	return root
 }

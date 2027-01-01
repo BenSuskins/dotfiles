@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/clipperhouse/displaywidth"
@@ -52,22 +51,20 @@ func runWorkers(ctx context.Context, targets []repository, jobs int, work operat
 }
 
 type progress struct {
-	targets       []repository
-	events        <-chan event
-	results       map[int]result
-	active        map[int]time.Time
-	widths        int
-	terminalWidth int
-	terminal      bool
-	color         bool
-	frame         int
-	done          bool
+	targets []repository
+	events  <-chan event
+	results map[int]result
+	active  map[int]time.Time
+	widths  int
+	theme   theme
+	frame   int
+	done    bool
 }
 
 type finished struct{}
 type tick struct{}
 
-func run(ctx context.Context, output io.Writer, targets []repository, jobs int, work operation) error {
+func run(ctx context.Context, output io.Writer, targets []repository, jobs int, work operation, show view) error {
 	if len(targets) == 0 {
 		fmt.Fprintln(output, "No Git checkouts found.")
 		return nil
@@ -77,13 +74,14 @@ func run(ctx context.Context, output io.Writer, targets []repository, jobs int, 
 	_, noColor := os.LookupEnv("NO_COLOR")
 	model := &progress{
 		targets: targets, results: make(map[int]result), active: make(map[int]time.Time),
-		terminal: terminal, color: terminal && !noColor,
+		theme: theme{color: terminal && !noColor, neon: slices.Contains([]string{"truecolor", "24bit"}, os.Getenv("COLORTERM"))},
+	}
+	for _, target := range targets {
+		model.widths = max(model.widths, displaywidth.String(safeText(target.name)))
 	}
 	start := time.Now()
 	if terminal {
-		width, _, _ := term.GetSize(int(file.Fd()))
-		model.terminalWidth = width
-		model.widths = max(12, width/2)
+		model.theme.width, _, _ = term.GetSize(int(file.Fd()))
 	}
 	workerContext, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -105,13 +103,58 @@ func run(ctx context.Context, output io.Writer, targets []repository, jobs int, 
 				model.results[message.index] = message.result
 			}
 		}
-		for index := range targets {
-			if result, found := model.results[index]; found {
-				fmt.Fprintln(output, model.row(index, result))
-			}
+	}
+	entries := make([]entry, len(targets))
+	for index, target := range targets {
+		outcome, found := model.results[index]
+		if !found {
+			outcome = result{status: canceled, detail: "Not started"}
+		}
+		entries[index] = entry{name: target.name, result: outcome}
+	}
+	elapsed := time.Since(start)
+	var failures bool
+	for _, item := range entries {
+		failures = failures || item.status == failed
+	}
+	if terminal {
+		report := &page{theme: model.theme, entries: entries, elapsed: elapsed}
+		show(report)
+		fmt.Fprintln(output, strings.Join(report.lines, "\n"))
+	} else {
+		writePlain(output, entries, elapsed)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if failures {
+		return errFailed
+	}
+	return nil
+}
+
+// writePlain prints every repository on its own line, for pipes and scripts.
+func writePlain(output io.Writer, entries []entry, elapsed time.Duration) {
+	counts := map[outcome]int{}
+	for _, item := range entries {
+		counts[item.status]++
+		parts := []string{item.name, item.branch, string(item.status), item.detail}
+		parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })
+		fmt.Fprintln(output, safeText(strings.Join(parts, "  ")))
+		for _, pull := range item.pullRequests {
+			_, reason := pull.state()
+			fmt.Fprintln(output, safeText(fmt.Sprintf("  #%d %s  %s  %s", pull.Number, pull.Title, reason, pull.URL)))
+		}
+		for _, found := range item.cleanups {
+			fmt.Fprintln(output, safeText("  "+found.String()))
 		}
 	}
-	return model.summary(ctx, output, start)
+	fmt.Fprintf(output, "\nFinished in %s  %d succeeded  %d skipped  %d failed", elapsed.Round(time.Millisecond),
+		counts[ok], counts[skipped], counts[failed])
+	if counts[canceled] > 0 {
+		fmt.Fprintf(output, "  %d canceled", counts[canceled])
+	}
+	fmt.Fprintln(output)
 }
 
 func (model *progress) Init() tea.Cmd {
@@ -133,8 +176,7 @@ func spinnerTick() tea.Cmd {
 func (model *progress) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.WindowSizeMsg:
-		model.terminalWidth = message.Width
-		model.widths = max(12, message.Width/2)
+		model.theme.width = message.Width
 		return model, nil
 	case finished:
 		model.done = true
@@ -149,7 +191,7 @@ func (model *progress) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		delete(model.active, message.index)
 		model.results[message.index] = message.result
-		return model, tea.Sequence(tea.Println(model.row(message.index, message.result)), model.nextEvent)
+		return model, model.nextEvent
 	}
 	return model, nil
 }
@@ -166,125 +208,9 @@ func (model *progress) View() tea.View {
 	}
 	slices.Sort(active)
 	for _, index := range active {
-		name := padName(safeText(model.targets[index].name), model.widths)
-		lines = append(lines, fmt.Sprintf("%s %s  · %s", model.styleCode(frames[model.frame%len(frames)], "36"),
-			model.styleRepository(name), time.Since(model.active[index]).Truncate(time.Second)))
+		lines = append(lines, " "+model.theme.paint(frames[model.frame%len(frames)], info, false)+" "+pad(model.targets[index].name, model.widths)+
+			model.theme.paint("  "+time.Since(model.active[index]).Truncate(time.Second).String(), neutral, false))
 	}
-	completed := fmt.Sprintf("%d of %d complete", len(model.results), len(model.targets))
-	if model.terminalWidth > 0 {
-		completed += strings.Repeat(" ", max(0, model.terminalWidth-displaywidth.String(completed)))
-	}
-	lines = append(lines, completed)
+	lines = append(lines, model.theme.paint(fmt.Sprintf(" %d of %d done", len(model.results), len(model.targets)), neutral, false))
 	return tea.NewView(strings.Join(lines, "\n"))
-}
-
-func (model *progress) row(index int, result result) string {
-	name := safeText(model.targets[index].name)
-	if model.terminal {
-		name = padName(name, model.widths)
-	}
-	parts := []string{model.styleRepository(name)}
-	if result.branch != "" {
-		parts = append(parts, model.styleBranch(safeText(result.branch)))
-	}
-	state := model.style(model.stateLabel(result.status), result.status)
-	if result.detail != "" {
-		parts = append(parts, state+"  "+safeText(result.detail))
-	} else {
-		parts = append(parts, state)
-	}
-	for _, pull := range result.pullRequests {
-		indent := "  "
-		if model.terminal {
-			indent = strings.Repeat(" ", model.widths+2)
-		}
-		parts = append(parts, "\n"+indent+model.pullRequestRow(pull))
-	}
-	for _, note := range result.notes {
-		parts = append(parts, "\n  "+safeText(note))
-	}
-	return strings.Join(parts, "  ")
-}
-
-func (model *progress) summary(ctx context.Context, output io.Writer, start time.Time) error {
-	counts := map[outcome]int{}
-	for index := range model.targets {
-		item, found := model.results[index]
-		if !found {
-			item = result{status: canceled, detail: "Not started"}
-			model.results[index] = item
-		}
-		counts[item.status]++
-	}
-	fmt.Fprintf(output, "\nFinished in %s  %s  %s  %s",
-		time.Since(start).Round(time.Millisecond),
-		model.style(fmt.Sprintf("%d succeeded", counts[ok]), ok),
-		model.style(fmt.Sprintf("%d skipped", counts[skipped]), skipped),
-		model.style(fmt.Sprintf("%d failed", counts[failed]), failed))
-	if counts[canceled] > 0 {
-		fmt.Fprintf(output, "  %d canceled", counts[canceled])
-	}
-	fmt.Fprintln(output)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if counts[failed] > 0 {
-		return errFailed
-	}
-	return nil
-}
-
-func (model *progress) style(text string, status outcome) string {
-	if !model.color {
-		return text
-	}
-	code := map[outcome]string{ok: "32", skipped: "33", failed: "31", canceled: "33"}[status]
-	return "\x1b[" + code + "m" + text + "\x1b[0m"
-}
-
-func (model *progress) stateLabel(status outcome) string {
-	label := string(status)
-	symbol := map[outcome]string{ok: "✓", skipped: "!", failed: "×", canceled: "!"}[status]
-	return symbol + " " + label
-}
-
-func (model *progress) styleRepository(text string) string {
-	return model.styleCode(text, "33")
-}
-
-func (model *progress) styleBranch(text string) string {
-	return model.styleCode(text, "35")
-}
-
-func (model *progress) styleCode(text, code string) string {
-	if !model.color {
-		return text
-	}
-	return "\x1b[" + code + "m" + text + "\x1b[0m"
-}
-
-func (model *progress) pullRequestRow(pull openPullRequest) string {
-	number := model.styleCode(fmt.Sprintf("#%d", pull.Number), "35")
-	if model.terminal {
-		number = terminalLink(number, pull.URL)
-	}
-	title := safeText(pull.Title)
-	approval, approvalColor := pull.approvalState()
-	checks, checksColor := pull.checkState()
-	return fmt.Sprintf("%s %s  %s  %s", number, title,
-		model.styleCode(approval, approvalColor), model.styleCode(checks, checksColor))
-}
-
-func padName(name string, width int) string {
-	name = displaywidth.TruncateString(name, width, "…")
-	return name + strings.Repeat(" ", width-displaywidth.String(name))
-}
-
-func safeText(value string) string {
-	return strings.Map(func(character rune) rune {
-		if unicode.IsControl(character) {
-			return ' '
-		}
-		return character
-	}, value)
 }

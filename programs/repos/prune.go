@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+type cleanupAction string
+
+const (
+	keep      cleanupAction = "Keep"
+	removable cleanupAction = "Would remove"
+	removed   cleanupAction = "Removed"
+	stuck     cleanupAction = "Could not remove"
+)
+
+// cleanup is one worktree with its branch, or one remote-tracking ref.
+type cleanup struct {
+	action cleanupAction
+	name   string
+	path   string // Empty for a ref.
+	reason string
+	edited bool // Kept because of local edits.
+}
+
+func (item cleanup) String() string {
+	text := string(item.action) + " " + item.name + separator + item.reason
+	if item.path != "" {
+		text += separator + item.path
+	}
+	return text
+}
+
 type pruneOptions struct {
 	deleteItems bool
 	force       bool
@@ -61,7 +87,7 @@ func prune(ctx context.Context, repo repository, options pruneOptions, verified 
 		return failure("", err)
 	}
 	if remotes == "" {
-		return result{status: skipped, detail: "No remote configured"}
+		return result{status: skipped, detail: "no remote"}
 	}
 	scratch, err := os.MkdirTemp("", "repos-merge-proof-")
 	if err != nil {
@@ -73,78 +99,72 @@ func prune(ctx context.Context, repo repository, options pruneOptions, verified 
 		return failure("", err)
 	}
 	report := result{status: ok}
-	var candidates int
-	for remote := range strings.SplitSeq(remotes, "\n") {
-		count, notes, err := pruneRefs(ctx, repo.path, remote, options.deleteItems, proof)
-		candidates += count
-		report.notes = append(report.notes, notes...)
+	var problems []string
+	add := func(items []cleanup, err error) {
+		report.cleanups = append(report.cleanups, items...)
 		if err != nil {
-			report.status = failed
-			report.notes = append(report.notes, fmt.Sprintf("%s: %v", remote, err))
+			problems = append(problems, plainReason(err.Error()))
 		}
+	}
+	for remote := range strings.SplitSeq(remotes, "\n") {
+		add(pruneRefs(ctx, repo.path, remote, options.deleteItems, proof))
 	}
 	if len(trees) > 1 {
-		count, notes, err := pruneLinked(ctx, repo.path, trees[1:], options, verified, proof)
-		candidates += count
-		report.notes = append(report.notes, notes...)
-		if err != nil {
-			report.status = failed
-			report.notes = append(report.notes, err.Error())
-		}
+		add(pruneLinked(ctx, repo.path, trees[1:], options, verified, proof))
 	}
 
+	counts := map[cleanupAction]int{}
+	for _, item := range report.cleanups {
+		counts[item.action]++
+	}
 	switch {
-	case report.status == failed:
-		report.detail = "Cleanup incomplete · see details above"
-	case candidates == 0:
-		report.detail = "No eligible cleanup"
-	case options.deleteItems:
-		report.detail = fmt.Sprintf("Cleaned %d targets", candidates)
+	case len(problems) > 0:
+		report.status, report.detail = failed, strings.Join(problems, "; ")
+	case counts[removed] > 0:
+		report.detail = count(counts[removed], "removed")
+	case counts[removable] > 0:
+		report.detail = count(counts[removable], "can go")
 	default:
-		report.detail = fmt.Sprintf("Preview · %d targets", candidates)
+		report.quiet = len(report.cleanups) == 0
+		report.detail = "Nothing to clean up"
 	}
 	return report
 }
 
-func pruneLinked(ctx context.Context, path string, trees []worktree, options pruneOptions, verified mergeVerifier, proof evidence) (int, []string, error) {
+func pruneLinked(ctx context.Context, path string, trees []worktree, options pruneOptions, verified mergeVerifier, proof evidence) ([]cleanup, error) {
 	remote, err := defaultRemote(ctx, path)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	head, err := defaultHead(ctx, path, remote)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	if err := proof.fetchDefault(ctx, remote, head); err != nil {
-		return 0, nil, fmt.Errorf("verify current default branch: %w", err)
+		return nil, fmt.Errorf("verify current default branch: %w", err)
 	}
-	var count int
-	var notes []string
-	var incomplete bool
+	var items []cleanup
+	incomplete := 0
 	for _, tree := range trees {
 		if ctx.Err() != nil {
-			return count, notes, ctx.Err()
+			return items, ctx.Err()
+		}
+		item := cleanup{name: tree.branch, path: tree.path}
+		if item.name == "" {
+			item.name = filepath.Base(tree.path)
 		}
 		if samePath(path, tree.path) {
-			notes = append(notes, "Keep "+tree.path+" · current checkout")
-			continue
+			item.action, item.reason = keep, "Current checkout"
+		} else if err := pruneTree(ctx, path, remote, head, tree, options, verified, proof, &item); err != nil {
+			item.action, item.reason = stuck, plainReason(err.Error())
+			incomplete++
 		}
-		eligible, note, err := pruneTree(ctx, path, remote, head, tree, options, verified, proof)
-		if eligible {
-			count++
-		}
-		if note != "" {
-			notes = append(notes, note)
-		}
-		if err != nil {
-			incomplete = true
-			notes = append(notes, fmt.Sprintf("%s: %v", tree.path, err))
-		}
+		items = append(items, item)
 	}
-	if incomplete {
-		return count, notes, fmt.Errorf("One or more worktrees could not be processed")
+	if incomplete > 0 {
+		return items, fmt.Errorf("could not clean up %s", plural(incomplete, "worktree"))
 	}
-	return count, notes, nil
+	return items, nil
 }
 
 func samePath(first, second string) bool {
@@ -156,66 +176,67 @@ func samePath(first, second string) bool {
 	return firstErr == nil && secondErr == nil && resolvedFirst == resolvedSecond
 }
 
-func pruneTree(ctx context.Context, path, remote string, head remoteHead, tree worktree, options pruneOptions, verified mergeVerifier, proof evidence) (bool, string, error) {
-	label := tree.path
-	if tree.branch != "" {
-		label += " [" + tree.branch + "]"
-	}
-	keep := func(reason string) (bool, string, error) {
-		return false, "Keep " + label + " · " + reason, nil
+// pruneTree removes the worktree if it is merged, and writes the outcome to item.
+func pruneTree(ctx context.Context, path, remote string, head remoteHead, tree worktree, options pruneOptions, verified mergeVerifier, proof evidence, item *cleanup) error {
+	outcome := func(action cleanupAction, reason string) error {
+		item.action, item.reason = action, reason
+		return nil
 	}
 	switch {
 	case tree.locked:
-		return keep("locked or unavailable")
-	case tree.branch == "" || tree.branch == head.branch:
-		return keep("detached HEAD or default branch")
+		return outcome(keep, "Locked or unavailable")
+	case tree.branch == "":
+		return outcome(keep, "Not on a branch")
+	case tree.branch == head.branch:
+		return outcome(keep, "Default branch")
 	}
 	changed, err := pruneDirty(ctx, tree.path)
 	if err != nil {
-		return false, "", err
+		return err
 	}
 	if changed && !options.force {
-		return keep("uncommitted changes")
+		item.edited = true
+		return outcome(keep, "Uncommitted changes")
 	}
 	if !proof.includes(ctx, tree.tip, head.tip) && !verified(ctx, path, remote, head, tree, proof) {
-		return keep("merge could not be verified")
+		return outcome(keep, "Merge not confirmed")
 	}
 	if !options.deleteItems {
-		return true, "Would remove " + label + " and its local branch", nil
+		return outcome(removable, "Merged")
 	}
 
 	latest, err := listWorktrees(ctx, path)
 	if err != nil {
-		return false, "", err
+		return err
 	}
 	position := slices.IndexFunc(latest, func(candidate worktree) bool { return candidate.path == tree.path })
 	if position <= 0 || latest[position] != tree || samePath(path, tree.path) {
-		return keep("checkout changed during cleanup")
+		return outcome(keep, "Changed during cleanup")
 	}
 	arguments := []string{"worktree", "remove"}
 	if options.force {
 		// Recheck dirtiness before granting Git permission to discard local files.
 		changed, err = pruneDirty(ctx, tree.path)
 		if err != nil {
-			return false, "", err
+			return err
 		}
 		if changed {
 			arguments = append(arguments, "--force")
 		}
 	}
 	if _, err := git(ctx, path, append(arguments, "--", tree.path)...); err != nil {
-		return false, "", err
+		return err
 	}
 	branchRef := "refs/heads/" + tree.branch
 	tip, err := git(ctx, path, "show-ref", "--verify", "--hash", branchRef)
 	if err != nil || tip != tree.tip {
-		return true, "Removed " + label + " · local branch changed and was retained", nil
+		return outcome(removed, "Local branch changed, so it was kept")
 	}
 	// Git refuses to delete a branch that another worktree has checked out.
 	if _, err := git(ctx, path, "branch", "-D", "--", tree.branch); err != nil {
-		return true, "Removed " + label + " · local branch retained", err
+		return fmt.Errorf("the worktree is gone, but not its branch: %w", err)
 	}
-	return true, "Removed " + label + " and its local branch", nil
+	return outcome(removed, "Merged")
 }
 
 func pruneDirty(ctx context.Context, path string) (bool, error) {
@@ -224,29 +245,29 @@ func pruneDirty(ctx context.Context, path string) (bool, error) {
 	return status != "", err
 }
 
-func pruneRefs(ctx context.Context, path, remote string, apply bool, proof evidence) (int, []string, error) {
+func pruneRefs(ctx context.Context, path, remote string, apply bool, proof evidence) ([]cleanup, error) {
 	// Ask Git to interpret configured refspecs; only apply deletions inside refs/remotes.
 	output, err := proof.git(ctx, "fetch", "--dry-run", "--porcelain", "--prune", "--no-prune-tags",
 		"--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-write-commit-graph",
 		"--no-update-shallow", "--no-recurse-submodules", "--", remote)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	var notes []string
+	var items []cleanup
 	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 4 || fields[0] != "-" || !strings.HasPrefix(fields[3], "refs/remotes/") {
 			continue
 		}
 		ref := fields[3]
-		verb := "Would prune "
+		action := removable
 		if apply {
 			if _, err := git(ctx, path, "update-ref", "--no-deref", "-d", ref, fields[1]); err != nil {
-				return len(notes), notes, err
+				return items, err
 			}
-			verb = "Pruned "
+			action = removed
 		}
-		notes = append(notes, verb+strings.TrimPrefix(ref, "refs/remotes/"))
+		items = append(items, cleanup{action: action, name: strings.TrimPrefix(ref, "refs/remotes/"), reason: "Deleted on the remote"})
 	}
-	return len(notes), notes, nil
+	return items, nil
 }
