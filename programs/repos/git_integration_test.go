@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -89,7 +90,7 @@ func TestPullAndMain(t *testing.T) {
 	gitTest(t, upstream, "commit", "-am", "Update upstream")
 	gitTest(t, upstream, "push")
 	pulled := pull(t.Context(), repo, false)
-	if pulled.status != ok || pulled.detail != "Updated · 1 new commit" {
+	if pulled.status != ok || pulled.detail != "1 new commit" {
 		t.Fatalf("pull = %+v", pulled)
 	}
 	if status := gitTest(t, repo.path, "status", "--porcelain"); status != "?? local" {
@@ -202,8 +203,8 @@ func TestDiscardKeepsEditsWhenUpdateIsUnavailable(t *testing.T) {
 	write(t, filepath.Join(repo.path, "shared"), "keep")
 	write(t, filepath.Join(repo.path, "untracked"), "keep")
 
-	for _, reason := range []string{"have diverged", "does not appear to be a git repository"} {
-		if reason != "have diverged" {
+	for _, reason := range []string{"diverged, 1 to push and 1 to pull", "does not appear to be a git repository"} {
+		if reason != "diverged, 1 to push and 1 to pull" {
 			gitTest(t, repo.path, "remote", "set-url", "origin", filepath.Join(repo.path, "missing.git"))
 		}
 		for _, subcommand := range []string{"pull", "main"} {
@@ -252,7 +253,7 @@ func TestPrunePreviewDeleteAndForce(t *testing.T) {
 	originalRefs := gitTest(t, repo.path, "show-ref")
 	target := repository{path: linked["invocation"], name: "invocation"}
 	preview := prune(t.Context(), target, pruneOptions{}, githubMerged)
-	if preview.status != ok || !strings.Contains(strings.Join(preview.notes, "\n"), "Would prune origin/stale") {
+	if preview.status != ok || !slices.Contains(preview.cleanups, cleanup{action: removable, name: "origin/stale", reason: "Deleted on the remote"}) {
 		t.Fatalf("prune preview = %+v", preview)
 	}
 	if refs := gitTest(t, repo.path, "show-ref"); refs != originalRefs {

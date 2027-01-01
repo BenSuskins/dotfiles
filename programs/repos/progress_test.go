@@ -67,18 +67,18 @@ func TestPlainSummary(t *testing.T) {
 	err := run(t.Context(), &output, targets, 8, func(_ context.Context, repo repository) result {
 		switch repo.name {
 		case "healthy":
-			return result{status: ok, branch: "main", detail: "Updated · 2 new commits"}
+			return result{status: ok, branch: "main", detail: "2 new commits"}
 		case "needs review":
 			return result{status: skipped, branch: "topic", detail: "Uncommitted changes"}
 		default:
 			return result{status: failed, detail: "Fetch failed"}
 		}
-	})
+	}, viewUpdates)
 	if !errors.Is(err, errFailed) {
 		t.Fatalf("error = %v, want %v", err, errFailed)
 	}
 	summary := output.String()
-	for _, want := range []string{"Updated · 2 new commits", "1 succeeded  1 skipped  1 failed", "Uncommitted changes", "Fetch failed"} {
+	for _, want := range []string{"2 new commits", "1 succeeded  1 skipped  1 failed", "Uncommitted changes", "Fetch failed"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary does not contain %q: %s", want, summary)
 		}

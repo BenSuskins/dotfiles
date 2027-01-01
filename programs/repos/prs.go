@@ -19,6 +19,8 @@ type openPullRequest struct {
 	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
+	IsDraft           bool                   `json:"isDraft"`
+	Mergeable         string                 `json:"mergeable"`
 	ReviewDecision    string                 `json:"reviewDecision"`
 	StatusCheckRollup *pullRequestCheckState `json:"statusCheckRollup"`
 }
@@ -56,6 +58,8 @@ const pullRequestQuery = `query($owner:String!, $name:String!, $cursor:String) {
 				title
 				url
 				author { login }
+				isDraft
+				mergeable
 				reviewDecision
 				statusCheckRollup { state }
 			}
@@ -70,7 +74,7 @@ func showPullRequests(ctx context.Context, checkout repository) result {
 		return failure("", err)
 	}
 	if remote == "" {
-		return result{status: skipped, detail: "No remote configured"}
+		return result{status: skipped, detail: "no remote"}
 	}
 	address, err := git(ctx, checkout.path, "remote", "get-url", "--", remote)
 	if err != nil {
@@ -78,20 +82,16 @@ func showPullRequests(ctx context.Context, checkout repository) result {
 	}
 	repository := githubRepository(address)
 	if repository == "" {
-		return result{status: skipped, detail: fmt.Sprintf("Remote %s is not a supported GitHub repository", remote)}
+		return result{status: skipped, detail: remote + " is not a GitHub repository"}
 	}
 	pulls, err := listOpenPullRequests(ctx, checkout.path, repository)
 	if err != nil {
 		return failure("", err)
 	}
 	if len(pulls) == 0 {
-		return result{status: ok, detail: "No open pull requests"}
+		return result{status: ok, quiet: true, detail: "No open pull requests"}
 	}
-	detail := fmt.Sprintf("%d open pull requests", len(pulls))
-	if len(pulls) == 1 {
-		detail = "1 open pull request"
-	}
-	return result{status: ok, detail: detail, pullRequests: pulls}
+	return result{status: ok, detail: plural(len(pulls), "open pull request"), pullRequests: pulls}
 }
 
 func listOpenPullRequests(ctx context.Context, path, repository string) ([]openPullRequest, error) {
@@ -150,35 +150,64 @@ func listOpenPullRequests(ctx context.Context, path, repository string) ([]openP
 	}
 }
 
-func (pull openPullRequest) approvalState() (string, string) {
-	switch pull.ReviewDecision {
-	case "APPROVED":
-		return "✓ Approved", "32"
-	case "REVIEW_REQUIRED":
-		return "! Waiting approval", "33"
-	case "CHANGES_REQUESTED":
-		return "× Changes requested", "31"
-	case "":
-		return "· No approval required", "90"
-	default:
-		return "· Approval unavailable", "90"
-	}
+// pullState is a group of "My open pull requests" in
+// programs/rex/blocks/pull_requests.lua. Keep the rules, labels and order the same.
+type pullState int
+
+const (
+	needsWork pullState = iota
+	readyToMerge
+	waitingForCI
+	waitingForReview
+	statusUnknown
+	draft
+)
+
+var pullStates = [...]struct {
+	label string
+	tone  tone
+	icon  string
+}{
+	needsWork:        {"Needs work", bad, "×"},
+	readyToMerge:     {"Ready to merge", good, "✓"},
+	waitingForCI:     {"Waiting for CI", info, "◷"},
+	waitingForReview: {"Waiting for review", neutral, "◌"},
+	statusUnknown:    {"Status unknown", neutral, "·"},
+	draft:            {"Draft", neutral, "○"},
 }
 
-func (pull openPullRequest) checkState() (string, string) {
-	if pull.StatusCheckRollup == nil {
-		return "· No CI checks", "90"
+// state returns the group, and why the pull request is in it.
+func (pull openPullRequest) state() (pullState, string) {
+	checks := "SUCCESS" // A pull request without checks does not wait for any.
+	if pull.StatusCheckRollup != nil {
+		checks = pull.StatusCheckRollup.State
 	}
-	switch pull.StatusCheckRollup.State {
-	case "SUCCESS":
-		return "✓ CI passing", "32"
-	case "FAILURE", "ERROR":
-		return "× CI failing", "31"
-	case "EXPECTED", "PENDING":
-		return "◷ CI running", "33"
-	default:
-		return "· CI unavailable", "90"
+	var problems []string
+	if checks == "FAILURE" || checks == "ERROR" {
+		problems = append(problems, "CI failed")
 	}
+	if pull.Mergeable == "CONFLICTING" {
+		problems = append(problems, "conflicts")
+	}
+	if pull.ReviewDecision == "CHANGES_REQUESTED" {
+		problems = append(problems, "changes requested")
+	}
+	group := waitingForReview
+	switch {
+	case pull.IsDraft:
+		group = draft
+	case len(problems) > 0:
+		reason := strings.Join(problems, separator)
+		return needsWork, strings.ToUpper(reason[:1]) + reason[1:]
+	case checks == "PENDING" || checks == "EXPECTED":
+		group = waitingForCI
+	case checks != "SUCCESS":
+		group = statusUnknown
+	case pull.ReviewDecision == "APPROVED" || pull.ReviewDecision == "":
+		// Without a required review, GitHub reports no decision.
+		group = readyToMerge
+	}
+	return group, pullStates[group].label
 }
 
 func terminalLink(text, address string) string {

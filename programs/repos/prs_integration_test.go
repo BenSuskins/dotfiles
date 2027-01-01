@@ -28,23 +28,25 @@ func TestPullRequestsCommand(t *testing.T) {
 
 	executable := filepath.Join(t.TempDir(), "gh")
 	script := `#!/bin/sh
-if [ "$GH_PROMPT_DISABLED" != 1 ] || [ "$1 $2 $3 $4 $5" != "api --hostname github.com --paginate --slurp" ]; then
+if [ "$GH_PROMPT_DISABLED" != 1 ] || [ "$1 $2 $3 $4" != "api graphql --hostname github.com" ]; then
   exit 42
 fi
-case "$6" in
-  'repos/team/project/pulls?state=open&per_page=100')
-    printf '%s\n' '[[{"number":12,"title":"Review changes","user":{"login":"casey"},"draft":false,"html_url":"https://github.com/team/project/pull/12"}],[{"number":8,"title":"Try changes","user":{"login":"alex"},"draft":true,"html_url":"https://github.com/team/project/pull/8"}]]'
+page() {
+  printf '{"data":{"viewer":{"login":"casey"},"repository":{"pullRequests":{"nodes":[%s],"pageInfo":{"hasNextPage":%s,"endCursor":"next"}}}}}' "$1" "$2"
+}
+case "$*" in
+  *name=project*cursor=next*)
+    page '{"number":8,"title":"Try changes","author":{"login":"Casey"},"isDraft":true,"url":"https://github.com/team/project/pull/8"}' false
     ;;
-  'repos/team/empty/pulls?state=open&per_page=100')
-    printf '%s\n' '[[]]'
+  *name=project*)
+    page '{"number":12,"title":"Review changes","author":{"login":"casey"},"mergeable":"CONFLICTING","statusCheckRollup":{"state":"FAILURE"},"url":"https://github.com/team/project/pull/12"},{"number":9,"title":"Not mine","author":{"login":"alex"},"url":"https://github.com/team/project/pull/9"}' true
     ;;
-  'repos/team/failed/pulls?state=open&per_page=100')
-    printf '%s\n' 'GitHub request failed' >&2
-    exit 1
+  *name=empty*)
+    page '' false
     ;;
   *)
-    printf 'Unexpected endpoint %s\n' "$6" >&2
-    exit 42
+    printf '%s\n' 'GitHub request failed' >&2
+    exit 1
     ;;
 esac
 `
@@ -61,14 +63,18 @@ esac
 	for _, expected := range []string{
 		"empty", "No open pull requests",
 		"failed", "GitHub request failed",
-		"unsupported", "not a supported GitHub repository",
-		"without-remote", "No remote configured",
-		"#12 Review changes", "@casey", "https://github.com/team/project/pull/12",
-		"#8 Try changes", "@alex", "Draft", "https://github.com/team/project/pull/8",
+		"unsupported", "origin is not a GitHub repository",
+		"without-remote", "no remote",
+		"#12 Review changes  CI failed · conflicts  https://github.com/team/project/pull/12",
+		"#8 Try changes  Draft  https://github.com/team/project/pull/8",
 	} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("workspace output missing %q:\n%s", expected, output)
 		}
+	}
+
+	if strings.Contains(output, "Not mine") {
+		t.Errorf("workspace output has another author's pull request:\n%s", output)
 	}
 
 	t.Chdir(mkdir(t, filepath.Join(checkout.path, "nested")))
