@@ -1,13 +1,15 @@
--- Solid cards: the rows of every list and board. A card has its status in color
--- down the left edge, and the selected card opens to show its buttons.
+-- Solid cards: the rows of every list and board. A card says its status once,
+-- with a colored icon and a word on why. Only the selected card has a colored
+-- edge, and it opens to show its time, the changed lines and its buttons.
 --
 -- A card is a table with these fields:
 --
 --   title, subtitle   the subtitle is one line, and the title up to `most`
 --   tone, icon        what its color means, a name in look.tones
 --   chip              { text, tone }, a short word on why it is here
---   time              shown in gray if there is no chip on the same line
---   result            { added, removed }, the lines that were changed
+--   time              for the selected card, if no chip is on the same line
+--   result            { added, removed }, the lines that were changed, for the
+--                     selected card
 --   quiet             finished or blocked, so it is dimmed
 --   ticked, selected
 --   buttons           for the selected card, each { key, label, tone }
@@ -52,18 +54,15 @@ local function line(frame, x, y, width, background, left, right)
 end
 
 -- Half a row in the card's color, above or below its text.
-local function edge(frame, x, y, width, background, tone, half)
+local function edge(frame, x, y, width, background, side, half)
   if y >= 1 and y <= frame.height then
-    frame:print(x, y, paint(half, tone.color), paint(half:rep(width - 1), background))
+    frame:print(x, y, paint(half, side), paint(half:rep(width - 1), background))
   end
 end
 
 local function chip_part(chip)
   local tone = tones[chip[2]]
-  if tone.loud then
-    return { " " .. chip[1] .. " ", color.on_neon, true, tone.color }
-  end
-  return { " " .. chip[1] .. " ", tone.color, true, tone.tint }
+  return { " " .. chip[1], tone.loud and tone.color or color.gray }
 end
 
 -- The buttons that fit in this width, each with its part of the line.
@@ -125,7 +124,7 @@ local function measure(card, width, most, padded)
   local chip = card.chip and card.chip[1] ~= "" and chip_part(card.chip)
   -- The chip is easiest to find beside a short title.
   local beside = chip and #lines == 1 and width_of(lines[1]) + width_of(chip[1]) + 1 <= room
-  local has_notes = card.subtitle or card.result or card.time or chip and not beside
+  local has_notes = card.subtitle or card.selected and (card.result or card.time) or chip and not beside
   local open = card.selected and card.buttons and #card.buttons > 0
   return {
     lines = lines,
@@ -148,9 +147,10 @@ function cards.draw(frame, x, y, width, card, most, padded)
   local shape = measure(card, width, most or 2, padded)
   local tone = tones[card.tone] or tones.neutral
   local background = card.selected and color.card_on or card.ticked and tones.info.tint or color.card
-  local slab = { " ", color.ink, false, tone.color }
+  local side = card.selected and tone.color or background
+  local slab = { " ", color.ink, false, side }
   local hits = {}
-  edge(frame, x, y, width, background, tone, "▄")
+  edge(frame, x, y, width, background, side, "▄")
   for index, text in ipairs(shape.lines) do
     y = y + 1
     local icon = index > 1 and " " or card.ticked and "▣" or card.icon or tone.icon
@@ -168,7 +168,7 @@ function cards.draw(frame, x, y, width, card, most, padded)
     local right = {}
     if shape.chip and not shape.beside then
       right = { { " ", color.ink }, shape.chip }
-    elseif (card.time or "") ~= "" then
+    elseif card.selected and (card.time or "") ~= "" then
       right = { { "  " .. card.time, color.gray } }
     end
     right[#right + 1] = { " ", color.ink }
@@ -184,7 +184,7 @@ function cards.draw(frame, x, y, width, card, most, padded)
       subtitle, least = "", 0
     end
     local left = { slab, { "   ", color.ink }, { subtitle, color.gray, flex = true } }
-    if card.result and room >= least + width_of(card.result.added .. card.result.removed) + 5 then
+    if card.selected and card.result and room >= least + width_of(card.result.added .. card.result.removed) + 5 then
       local gap = subtitle ~= "" and "  " or ""
       left[#left + 1] = { gap .. "+" .. card.result.added, color.green, true }
       left[#left + 1] = { " −" .. card.result.removed, color.pink, true }
@@ -198,7 +198,7 @@ function cards.draw(frame, x, y, width, card, most, padded)
     hits = cards.draw_pills(frame, x + 4, y, width - 4, background, cards.pills(card.buttons, cards.pill_room(width)))
   end
   if shape.padded then
-    edge(frame, x, y + 1, width, background, tone, "▀")
+    edge(frame, x, y + 1, width, background, side, "▀")
   end
   return hits
 end

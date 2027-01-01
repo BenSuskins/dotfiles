@@ -78,8 +78,8 @@ pull_requests("review-requested", {
   empty = "Nothing to review. Enjoy the quiet.",
   -- What the reviewer can act on comes first.
   groups = {
-    { label = "Ready to review", tone = "positive", icon = "◆", count = "ready" },
-    { label = "Waiting for CI", tone = "info", icon = "◷", count = "in CI" },
+    { label = "Ready to review", tone = "positive", icon = "◆" },
+    { label = "Waiting for CI", tone = "info", icon = "◷" },
     { label = "CI failing", tone = "negative" },
     { label = "Drafts", tone = "neutral" },
   },
@@ -97,10 +97,10 @@ pull_requests("mine", {
   empty = "No open pull requests. All shipped.",
   groups = {
     { label = "Needs work", tone = "negative", count = "to fix" },
-    { label = "Ready to merge", tone = "positive", count = "ready" },
-    { label = "Waiting for CI", tone = "info", icon = "◷", count = "in CI" },
-    { label = "Waiting for review", tone = "neutral", icon = "◌", count = "in review" },
-    { label = "Status unknown", tone = "neutral", icon = "·", count = "unknown" },
+    { label = "Ready to merge", tone = "positive" },
+    { label = "Waiting for CI", tone = "info", icon = "◷" },
+    { label = "Waiting for review", tone = "neutral", icon = "◌" },
+    { label = "Status unknown", tone = "neutral", icon = "·" },
     { label = "Drafts", tone = "neutral" },
   },
   group = function(item)

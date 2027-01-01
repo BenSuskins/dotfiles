@@ -67,8 +67,11 @@ its own look and helper processes, so the blocks do not use it.
 
 ### The look of a list
 
-Each item is a solid card with a bar, an icon and a badge in the color of its
-state. Every block uses a color for the same thing:
+Each item is a quiet solid card. A colored icon gives its state, and a word at
+the right says why if it needs attention. Do not repeat the state anywhere else:
+Ben found bars, filled badges and counts in every color too busy. Only the
+selected card has a colored edge, its time, its line counts and its buttons.
+Every block uses a color for the same thing:
 
 | Tone       | Color | Meaning                         |
 | ---------- | ----- | ------------------------------- |
@@ -78,8 +81,8 @@ state. Every block uses a color for the same thing:
 | `info`     | cyan  | in progress, and the main action |
 | `neutral`  | gray  | not started                     |
 
-Give an icon as well, so that nobody depends on the color. The selected card
-shows its actions as buttons, which also take a click. Cards get space below
+Give an icon as well, so that nobody depends on the color. The buttons also take
+a click, and replace the key hints of the other actions, which stay in `?`. Cards get space below
 their text when the pane is tall enough.
 
 These keys come with `list.block`:

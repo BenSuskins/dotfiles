@@ -10,7 +10,8 @@
 --                              text for an empty list
 --   groups                     in order, each { label, tone, icon }. The tone is
 --                              a name in look.tones. count is a word for the top
---                              line, and one the same for a single item. quiet
+--                              line, which shows only the warning and negative
+--                              groups, and one the same for a single item. quiet
 --                              dims the cards, and fold puts them behind one
 --                              line until "z"
 --   group(item)                the position of the item's group
@@ -484,30 +485,33 @@ local function detail_rows(entry, width)
   return rows
 end
 
-local function draw_details(spec, self, frame)
+-- Below the list, the selected card already says what the heading would.
+local function draw_details(spec, self, frame, below)
   local cache, item = self.cache, selected_item(self)
-  local top = 4
+  local top = below and 0 or 4
   cache.page = math.max(1, frame.height - top)
   if not item or frame.height <= top then
     return
   end
   local width, row = frame.width - 4, spec.row(item)
-  frame:print(3, 1, style.heading(fit(row.title, width)))
-  local x = frame:print(3, 2, style.muted(fit(row.subtitle or "", width))) + 3
-  for _, badge in ipairs(item.badges or {}) do
-    local text = icons[badge.tone] .. " " .. badge.label
-    if x + rex.text.width(text) <= frame.width - 1 then
-      x = frame:print(x, 2, style[badge.tone](text)) + 3
+  if not below then
+    frame:print(3, 1, style.heading(fit(row.title, width)))
+    local x = frame:print(3, 2, style.muted(fit(row.subtitle or "", width))) + 3
+    for _, badge in ipairs(item.badges or {}) do
+      local text = icons[badge.tone] .. " " .. badge.label
+      if x + rex.text.width(text) <= frame.width - 1 then
+        x = frame:print(x, 2, style[badge.tone](text)) + 3
+      end
     end
+    look.rule(frame, 3)
   end
-  look.rule(frame, 3)
 
   local entry = cache.details[spec.id(item)]
   if entry and entry.error and not entry.loading then
-    frame:print(3, 4, style.negative(fit("× " .. entry.error, width)))
+    frame:print(3, math.max(1, top), style.negative(fit("× " .. entry.error, width)))
   end
   if not entry or entry.loading and not entry.sections then
-    frame:print(3, 5, style.muted(fit("Loading details…", width)))
+    frame:print(3, top + 1, style.muted(fit("Loading details…", width)))
     return
   elseif not entry.sections then
     return
@@ -625,8 +629,7 @@ local function draw_header(spec, self, frame)
     end
   elseif frame.width >= 40 then
     local updated = cache.loaded and cache.loaded.updated_at or ""
-    local right = cache.loading and "refreshing…" or updated ~= "" and "updated " .. updated:sub(12, 16) or ""
-    frame:print_right(1, style.muted(right), "  ")
+    frame:print_right(1, style.faint(cache.loading and "refreshing…" or updated:sub(12, 16)), "  ")
   end
 
   local notice = cache.loaded and cache.loaded.notice or ""
@@ -635,27 +638,33 @@ local function draw_header(spec, self, frame)
   elseif notice ~= "" then
     frame:print(3, 2, style.warning(fit("● " .. notice, frame.width - 4)))
   else
-    -- How many there are of each kind, in the colors of the cards.
+    -- How many need the person. The cards show the rest.
     x = 3
     for position, group in ipairs(spec.groups) do
       local size, tone = cache.counts[position], look.tones[group.tone]
-      local text = size and " " .. (group.icon or tone.icon) .. " " .. size .. " " .. (size == 1 and group.one or group.count or group.label:lower()) .. " "
+      local urgent = group.tone == "warning" or group.tone == "negative"
+      local text = size and urgent and (group.icon or tone.icon) .. " " .. size .. " " .. (size == 1 and group.one or group.count or group.label:lower())
       if text and not group.fold and x + rex.text.width(text) <= frame.width - 1 then
-        x = frame:print(x, 2, look.paint(text, tone.color, tone.tint, true)) + 1
+        x = frame:print(x, 2, look.paint(text, tone.color)) + 3
       end
     end
   end
 end
 
--- The keys at the bottom, without those that a button shows.
+-- The keys at the bottom. While the selected card shows its buttons, its other
+-- actions are only in the help.
 local function usual_hints(spec, self, shown)
   local cache = self.cache
+  if cache.sending then
+    return { { "space", "tick" }, { "?", "all keys" } }
+  end
   local hints = {}
   local item = selected_item(self)
   local none = not item
   for _, action in ipairs(spec.actions) do
     local applies = item and (not action.button or action.button(item)) and (not action.applies or action.applies(item))
-    if action.hint and not shown[action.key] and (applies or cache.sending and action.many) then
+    local is_shown = shown[action.key] or next(shown) and action.key ~= "enter" and not action.many
+    if action.hint and not is_shown and applies then
       hints[#hints + 1] = { action.key, action.hint }
     end
   end
@@ -787,14 +796,14 @@ local function draw(spec, self, frame)
       -- There is no room for useful details, so the list gets the whole pane.
       draw_list(self, content, entries)
     else
-      -- Give the list what it needs, up to 60% of the pane.
-      local height = cards.list_height(entries, content.width, math.floor(content.height * 0.6))
+      -- Give the list what it needs, up to 70% of the pane.
+      local height = cards.list_height(entries, content.width, math.floor(content.height * 0.7))
       local above, gap, details
       above, details = content:cut_top(height)
       gap, details = details:cut_top(2)
       look.rule(gap, 2)
       draw_list(self, above, entries)
-      draw_details(spec, self, details)
+      draw_details(spec, self, details, true)
     end
     keep_hits(self, cache.card_buttons, top_height, 0)
   end
