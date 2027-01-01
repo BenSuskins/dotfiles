@@ -197,13 +197,12 @@ func TestSendingToClaude(t *testing.T) {
 	store, must := repository(t), must(t)
 	program, threads := fake(t)
 	id := must(store.add("Open raw files")).Ideas[0].ID
-	must(store.scope(id, "Only two cameras"))
 	broken := must(store.add("broken")).Ideas[1].ID
 
-	if _, err := send(t.Context(), store, program, nil); err == nil {
+	if _, err := start(t.Context(), store, program, nil); err == nil {
 		t.Error("sending nothing should fail")
 	}
-	_, err := send(t.Context(), store, program, []string{id, broken})
+	_, err := start(t.Context(), store, program, []string{id, broken})
 	if err == nil || err.Error() != "Workspace not trusted" {
 		t.Errorf("error = %v", err)
 	}
@@ -214,8 +213,8 @@ func TestSendingToClaude(t *testing.T) {
 	if got := list.Ideas[1]; got.State != "" || !got.Ticked {
 		t.Errorf("idea that failed to start = %+v", got)
 	}
-	if got, _ := os.ReadFile(program + ".brief"); !strings.Contains(string(got), "Only two cameras") {
-		t.Errorf("the brief leaves out the scope: %s", got)
+	if got, _ := os.ReadFile(program + ".brief"); !strings.Contains(string(got), "Open raw files") {
+		t.Errorf("the brief leaves out the idea: %s", got)
 	}
 	if _, err := store.tick(id, true); err == nil {
 		t.Error("an idea that is being built cannot be ticked")
@@ -243,41 +242,6 @@ func TestSendingToClaude(t *testing.T) {
 	}
 }
 
-func TestTheHandoffSavesTheScope(t *testing.T) {
-	store, must := repository(t), must(t)
-	must(store.add("stacks"))
-	must(store.scope("IDEA-1", "Earlier scope"))
-	// A shell stands in for the coordinator, and runs the command that it gets.
-	self := filepath.Join(t.TempDir(), "it's rex ideas")
-	write(t, self, `#!/bin/sh
-printf '%s|' "$@"; cat`)
-	var output bytes.Buffer
-	if err := WriteJSON(t.Context(), nil, &output, Request{Kind: "handoff", Folder: store.folder, ID: "IDEA-1", Self: self}); err != nil {
-		t.Fatal(err)
-	}
-	var got struct{ Brief string }
-	if err := json.Unmarshal(output.Bytes(), &got); err != nil || !strings.Contains(got.Brief, "Earlier scope") {
-		t.Fatalf("handoff = %q, %v", got.Brief, err)
-	}
-	from, to := strings.Index(got.Brief, quote(self)), strings.LastIndex(got.Brief, "\nSCOPE\n")
-	printed, err := exec.Command("sh", "-c", got.Brief[from:to]+"\nSCOPE\n").Output()
-	if want := "--json=scope|--folder=" + store.folder + "|--id=IDEA-1|THE SCOPE OF"; err != nil || !strings.HasPrefix(string(printed), want) {
-		t.Errorf("the save command gives %q, %v, want %q", printed, err, want)
-	}
-
-	output.Reset()
-	request := Request{Kind: "scope", Folder: store.folder, ID: "IDEA-1"}
-	if err := WriteJSON(t.Context(), strings.NewReader(" \n"), &output, request); err == nil {
-		t.Error("an empty scope should fail")
-	}
-	if err := WriteJSON(t.Context(), strings.NewReader("New scope\n"), &output, request); err != nil {
-		t.Fatal(err)
-	}
-	if list := must(store.read()); list.Ideas[0].Scope != "New scope" {
-		t.Errorf("idea = %+v", list.Ideas[0])
-	}
-}
-
 func TestChangesLeavesOutTheDefaultBranch(t *testing.T) {
 	store := repository(t)
 	origin, worktree := t.TempDir(), filepath.Join(t.TempDir(), "work")
@@ -302,7 +266,7 @@ func TestWriteJSONKeepsTheIdeasWhenClaudeFails(t *testing.T) {
 	must(store.add("idea"))
 	must(store.planned([]string{"IDEA-1"}))
 	var output bytes.Buffer
-	if err := WriteJSON(t.Context(), nil, &output, Request{Kind: "list", Folder: store.folder, Claude: "/nowhere/claude"}); err != nil {
+	if err := WriteJSON(t.Context(), &output, Request{Kind: "list", Folder: store.folder, Claude: "/nowhere/claude"}); err != nil {
 		t.Fatal(err)
 	}
 	var got ideasJSON

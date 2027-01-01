@@ -34,7 +34,6 @@ const (
 type Idea struct {
 	ID      string    `json:"id"` // Such as IDEA-7, which the names of its threads hold.
 	Text    string    `json:"text"`
-	Scope   string    `json:"scope"` // What the user agreed to before the work, in Markdown.
 	Ticked  bool      `json:"ticked"`
 	State   string    `json:"state"`
 	Threads []Thread  `json:"threads"`
@@ -51,7 +50,7 @@ type Thread struct {
 	State string `json:"state"`
 }
 
-// again forgets the work on the idea, but not its scope.
+// again forgets the work on the idea.
 func (idea *Idea) again(state string) {
 	idea.State, idea.Threads, idea.Added, idea.Removed = state, []Thread{}, 0, 0
 	idea.Ticked, idea.Since = false, time.Now()
@@ -254,21 +253,6 @@ func (store store) restore() (List, error) {
 		index := min(list.Deleted.Index, len(list.Ideas))
 		list.Ideas = slices.Insert(list.Ideas, index, list.Deleted.Idea)
 		list.Deleted = nil
-		return nil
-	})
-}
-
-func (store store) scope(id, text string) (List, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return List{}, errors.New("the scope is empty. Send it to stdin")
-	}
-	return store.update(func(list *List) error {
-		idea, err := list.find(id)
-		if err != nil {
-			return err
-		}
-		idea.Scope = text
 		return nil
 	})
 }

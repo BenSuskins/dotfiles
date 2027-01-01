@@ -36,10 +36,19 @@ in
     -- Trial: both lists as custom blocks. Older versions of Rex have no block
     -- plugins, so they keep only the dashboards above.
     if rex.plugin then
+      -- The blocks can give their rows to Claude Code or to its coordinator.
+      local claude = { "${lib.getExe pkgs.claude-code}" }
+      local coordinator = "${../../programs/rex/coordinator.md}"
+      local claude_flag = "--claude=" .. claude[1]
+      local workspace_flag = "--workspace=${config.home.homeDirectory}/workspace"
       rex.plugin {
         name = "com.bensuskins.dotfiles",
         module = "pull_requests",
-        settings = { command = { "${rexPrs}/bin/rex-prs" } },
+        settings = {
+          command = { "${rexPrs}/bin/rex-prs", claude_flag, workspace_flag },
+          claude = claude,
+          coordinator = coordinator,
+        },
       }
       plugins.register {
         name = "repos_prs_block",
@@ -70,7 +79,6 @@ in
       }
 
       -- Trial: a Claude Code coordinator with its background sessions.
-      local claude = { "${lib.getExe pkgs.claude-code}" }
       rex.plugin {
         name = "com.bensuskins.threads",
         module = "threads",
@@ -78,7 +86,7 @@ in
       }
       dofile("${../../programs/rex/claude_threads.lua}").register {
         command = claude,
-        instructions = "${../../programs/rex/coordinator.md}",
+        instructions = coordinator,
         current_folder = plugins.current_folder,
         shortcut = "cmd+alt+t",
       }
@@ -88,9 +96,9 @@ in
         name = "com.bensuskins.today",
         module = "today",
         settings = {
-          command = { "${rexPrs}/bin/rex-today", "--claude=" .. claude[1], "--workspace=${config.home.homeDirectory}/workspace" },
+          command = { "${rexPrs}/bin/rex-today", claude_flag, workspace_flag },
           claude = claude,
-          coordinator = "${../../programs/rex/coordinator.md}",
+          coordinator = coordinator,
         },
       }
       plugins.register {
@@ -111,14 +119,14 @@ in
         floating = true,
       }
 
-      -- Trial: ideas for each repository, to send to the coordinator or to Claude.
+      -- Trial: ideas for each repository, to give to Claude or the coordinator.
       rex.plugin {
         name = "com.bensuskins.ideas",
         module = "ideas",
         settings = {
-          command = { "${rexPrs}/bin/rex-ideas", "--claude=" .. claude[1] },
+          command = { "${rexPrs}/bin/rex-ideas", claude_flag },
           claude = claude,
-          coordinator = "${../../programs/rex/coordinator.md}",
+          coordinator = coordinator,
         },
       }
       plugins.register {

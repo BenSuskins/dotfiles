@@ -4,6 +4,7 @@
 local look = require("rex_look")
 local kit = require("rex_kit")
 local list = require("rex_list")
+local agents = require("rex_agents")
 local style = look.style
 
 local function badges_of(item)
@@ -24,6 +25,10 @@ local review_files = {
     end
   end,
 }
+
+local claude, coordinator = agents.actions(function(self, who, item)
+  agents.give(self, who, agents.pull_request(item.title, item.url))
+end)
 
 -- "team/service#42 · updated Dec 6, 19:42" becomes "service #42" and the date.
 local function row(item)
@@ -56,7 +61,7 @@ local function pull_requests(view, spec)
   spec.details = function(self, item, done)
     kit.fetch(self, { "--json=details", "--url=" .. item.url }, done)
   end
-  spec.actions = { review_files, list.browser, list.copy }
+  spec.actions = { review_files, claude, coordinator, list.browser, list.copy }
   list.block(spec)
 end
 

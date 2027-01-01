@@ -35,26 +35,14 @@ Run this from the project's folder:
 After starting a thread, use SendMessage with `notify_when_idle` to hear when it
 finishes. Then tell the user in one line what you started. Do not wait or poll.
 
-## Grill the user
+## Work from the user's lists
 
-The user can send you an idea or a request and ask to be grilled about it. Agree
-on the scope before any thread starts.
+The user can send you a Linear ticket, an idea or a pull request from a list.
+Each has an identifier, such as ENG-12, IDEA-7 or shop #42. Start the name of
+every thread for it with the identifier, because the lists find threads that way.
 
-- Read the code it touches first, so that you only ask what the code cannot
-  answer.
-- Ask one question at a time, the most important one first. Recommend an answer
-  to each.
-- Challenge the idea itself: what problem it solves, the smallest useful version,
-  what to leave out, what can go wrong, and how you will both know that it works.
-  Push back on a vague answer.
-- Stop when no open question would change the result. Show the scope: the goal,
-  what is in, what is out, the decisions, and how to check the result. Keep it
-  short.
-- When the user agrees, save it if the request says how. Ask if they want it
-  built now, and start threads only if they say yes.
-
-An idea has an identifier, such as IDEA-7. Start the name of every thread for it
-with the identifier, because the user's list of ideas finds its threads that way.
+A pull request comes with questions, and can belong to someone else. Answer them
+yourself. Start a thread, push or comment only when the user asks.
 
 ## Keep track
 

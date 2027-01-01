@@ -58,16 +58,15 @@ list.copy = {
   end,
 }
 
--- Asks the person to choose from options, each { label, detail, value }. done
--- gets the value and the key: enter, or tab if tab names a second way.
-function list.pick(self, title, options, enter, tab, done)
+-- Asks the person to choose from options, each { label, value }. enter names what
+-- the key does, and done gets the value.
+function list.pick(self, title, options, enter, done)
   self.cache.picker = {
     title = title,
     options = options,
     filter = "",
     selected = 1,
-    tab = tab,
-    hints = { { "enter", enter }, tab and { "tab", tab } or { "↑ ↓", "choose" }, { "type", "to filter" }, { "esc", "cancel" } },
+    hints = { { "enter", enter }, { "↑ ↓", "choose" }, { "type", "to filter" }, { "esc", "cancel" } },
     done = done,
   }
 end

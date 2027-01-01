@@ -9,16 +9,15 @@ import (
 	"strings"
 )
 
-// Request is what the block or the coordinator asks for.
+// Request is what the block asks for.
 type Request struct {
 	Kind   string // One of the kinds of WriteJSON.
 	Folder string // Any folder in the repository.
-	ID     string // The idea. Handoff, planned and send take several, with commas.
+	ID     string // The idea. Brief, planned and start take several, with commas.
 	Text   string // For add and edit.
 	Ticked bool   // For tick.
 	Step   int    // The number of places to move by.
-	Claude string // The Claude Code program, for list and send.
-	Self   string // The path of this program, for handoff.
+	Claude string // The Claude Code program, for list and start.
 }
 
 type ideasJSON struct {
@@ -27,9 +26,9 @@ type ideasJSON struct {
 	Notice string `json:"notice"`
 }
 
-// WriteJSON does what the request asks for and prints the list. Handoff prints
-// the message for the coordinator instead. Only scope reads the input.
-func WriteJSON(ctx context.Context, input io.Reader, output io.Writer, request Request) error {
+// WriteJSON does what the request asks for and prints the list. Brief prints
+// the message for the coordinator instead.
+func WriteJSON(ctx context.Context, output io.Writer, request Request) error {
 	store, err := openStore(request.Folder)
 	if err != nil {
 		return err
@@ -58,21 +57,16 @@ func WriteJSON(ctx context.Context, input io.Reader, output io.Writer, request R
 		list, err = store.remove(request.ID)
 	case "restore":
 		list, err = store.restore()
-	case "scope":
-		var text []byte
-		if text, err = io.ReadAll(input); err == nil {
-			list, err = store.scope(request.ID, string(text))
-		}
-	case "handoff":
+	case "brief":
 		chosen, err := store.choose(ids)
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(output).Encode(map[string]string{"brief": handoff(store.folder, request.Self, chosen)})
+		return json.NewEncoder(output).Encode(map[string]string{"brief": plan(chosen)})
 	case "planned":
 		list, err = store.planned(ids)
-	case "send":
-		list, err = send(ctx, store, request.Claude, ids)
+	case "start":
+		list, err = start(ctx, store, request.Claude, ids)
 	default:
 		return fmt.Errorf("unknown request %q", request.Kind)
 	}

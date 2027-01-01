@@ -14,11 +14,6 @@ import (
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 )
 
-// quote makes one word of the text in a shell command.
-func quote(text string) string {
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
-}
-
 func (store store) choose(ids []string) ([]Idea, error) {
 	list, err := store.read()
 	if err != nil {
@@ -41,28 +36,17 @@ func (store store) choose(ids []string) ([]Idea, error) {
 	return chosen, nil
 }
 
-// handoff is the message that gives ideas to the coordinator of the repository.
-// The coordinator has its own instructions on how to grill the user.
-func handoff(folder, self string, chosen []Idea) string {
-	var text strings.Builder
-	if len(chosen) == 1 {
-		text.WriteString("Grill me about this idea before any thread starts on it.\n\n")
-	} else {
-		text.WriteString("Grill me about these ideas, one idea at a time, before any thread starts on them.\n\n")
+// plan is the message that gives ideas to the coordinator of the repository.
+func plan(chosen []Idea) string {
+	what, identifier := "this idea and start the threads it needs", "the idea's identifier"
+	if len(chosen) > 1 {
+		what, identifier = "these ideas and start the threads they need", "the identifier of its idea"
 	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "Plan %s. Start each thread's name with %s.\n\n", what, identifier)
 	for _, idea := range chosen {
 		fmt.Fprintf(&text, "%s: %s\n", idea.ID, idea.Text)
-		if idea.Scope != "" {
-			text.WriteString("We agreed on this scope earlier. Start from it:\n<scope>\n" + idea.Scope + "\n</scope>\n")
-		}
 	}
-	text.WriteString("\nAsk me one question at a time and recommend an answer. When I agree on the scope of an idea, save it with:\n\n")
-	for _, idea := range chosen {
-		text.WriteString(quote(self) + " --json=scope --folder=" + quote(folder) + " --id=" + idea.ID +
-			" <<'SCOPE'\nTHE SCOPE OF " + idea.ID + ", IN MARKDOWN\nSCOPE\n\n")
-	}
-	text.WriteString("Then ask if I want it built. If I do, start the threads it needs, with the scope in each brief. " +
-		"Start each thread's name with the idea's identifier, such as " + chosen[0].ID + ", because my list of ideas finds them by it.\n")
 	return text.String()
 }
 
@@ -78,8 +62,8 @@ func (store store) planned(ids []string) (List, error) {
 	})
 }
 
-// send gives each idea to a background session of its own, without questions.
-func send(ctx context.Context, store store, program string, ids []string) (List, error) {
+// start gives each idea to a background session of its own.
+func start(ctx context.Context, store store, program string, ids []string) (List, error) {
 	if program == "" {
 		return List{}, errors.New("the Claude Code program is not set")
 	}
@@ -133,11 +117,7 @@ func send(ctx context.Context, store store, program string, ids []string) (List,
 }
 
 func brief(idea Idea) string {
-	scope := ""
-	if idea.Scope != "" {
-		scope = "The user agreed to this scope. Build what it says, and no more:\n\n<scope>\n" + idea.Scope + "\n</scope>\n\n"
-	}
-	return "Work on this idea: " + idea.Text + "\n\n" + scope +
+	return "Work on this idea: " + idea.Text + "\n\n" +
 		"Follow the repository's own instructions and run its checks. Commit your work. " +
 		"If the idea is unclear in a way that changes the result, ask before you build. " +
 		"Finish with a short summary of the result, how you checked it, and the pull request link if there is one.\n"

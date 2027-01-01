@@ -6,6 +6,7 @@
 
 local look = require("rex_look")
 local kit = require("rex_kit")
+local agents = require("rex_agents")
 local style, fetch, fit, say = look.style, kit.fetch, look.fit, kit.say
 -- The login shell finds Neovim and its language servers.
 local editor_command = rex.settings.editor_command or { "/bin/zsh", "-lic", 'exec nvim "$@"', "nvim" }
@@ -37,6 +38,8 @@ local help = {
   { "c", "comment on this line" },
   { "x", "delete a comment that is not sent" },
   { "s", "send the review" },
+  { "t", "ask Claude about it, in a session of its own" },
+  { "T", "give it to the coordinator of its repository" },
   { "r", "load the newest commits" },
   { "q", "close" },
 }
@@ -585,6 +588,15 @@ local function by_page(direction)
   end
 end
 
+local function give(who)
+  return function(self)
+    local review = self.cache.review
+    if review then
+      agents.give(self, who, agents.pull_request(review.title, review.url))
+    end
+  end
+end
+
 local keys = {
   up = by_rows(-1),
   down = by_rows(1),
@@ -616,6 +628,8 @@ local keys = {
   x = delete_comment,
   s = start_sending,
   o = open_browser,
+  t = give("claude"),
+  T = give("coordinator"),
   r = load,
   ["?"] = function(self) self.cache.helping = true end,
   q = function(self) self:close() end,
@@ -627,6 +641,7 @@ local keys = {
 }
 keys.k, keys.j = keys.up, keys.down
 keys.pagedown, keys.pageup = keys.space, keys.b
+keys["shift+t"] = keys.T
 keys["shift+/"] = keys["?"] -- Its name before 1.1.0-preview.4.
 
 -- Drawing --------------------------------------------------------------------
@@ -829,7 +844,7 @@ local function usual_hints(self, width)
   elseif width < wide then
     return { { "tab", "files" }, { "v", "viewed" }, { "c", "comment" }, { "s", "send" }, { "?", "all keys" } }
   end
-  return { { "v", "viewed" }, { "f", "whole file" }, { "c", "comment" }, { "e", "Neovim" }, { "s", "send" }, { "?", "all keys" } }
+  return { { "v", "viewed" }, { "f", "whole file" }, { "c", "comment" }, { "e", "Neovim" }, { "s", "send" }, { "t", "Claude" }, { "T", "coordinator" }, { "?", "all keys" } }
 end
 
 local function draw_footer(self, frame)
