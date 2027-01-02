@@ -8,6 +8,7 @@
 
 let
   rexPrs = pkgs.callPackage ../../programs/rex/rex-prs.nix { };
+  claudeCode = pkgs.callPackage ../../programs/rex/claude.nix { inherit rexPrs; };
 in
 {
   # A symlink into the working copy, not a copy in the Nix store. Editing a Lua
@@ -37,12 +38,14 @@ in
     -- plugins, so they keep only the dashboards above.
     if rex.plugin then
       -- The blocks can give their rows to Claude Code or to its coordinator.
-      local claude = { "${lib.getExe pkgs.claude-code}" }
+      local claude = { "${lib.getExe claudeCode}" }
       local coordinator = "${../../programs/rex/coordinator.md}"
       local claude_flag = "--claude=" .. claude[1]
       local workspace_flag = "--workspace=${config.home.homeDirectory}/workspace"
       -- "i" saves an idea from any block.
       local ideas = { "${rexPrs}/bin/rex-ideas", claude_flag, workspace_flag }
+      -- Claude hands its plans to this program. See claude.nix.
+      local plans = { "${rexPrs}/bin/rex-plans", claude_flag }
       rex.plugin {
         name = "com.bensuskins.dotfiles",
         module = "pull_requests",
@@ -85,7 +88,7 @@ in
       rex.plugin {
         name = "com.bensuskins.threads",
         module = "threads",
-        settings = { command = claude, ideas = ideas },
+        settings = { command = claude, ideas = ideas, plans = plans },
       }
       dofile("${../../programs/rex/claude_threads.lua}").register {
         command = claude,
@@ -103,6 +106,7 @@ in
           claude = claude,
           coordinator = coordinator,
           ideas = ideas,
+          plans = plans,
         },
       }
       plugins.register {
@@ -131,6 +135,7 @@ in
           command = ideas,
           claude = claude,
           coordinator = coordinator,
+          plans = plans,
         },
       }
       plugins.register {
@@ -143,6 +148,26 @@ in
         per_folder = true,
         side = "before",
         ratio = 0.27,
+      }
+
+      -- Trial: plans that Claude waits on, to read, comment on and approve.
+      rex.plugin {
+        name = "com.bensuskins.plans",
+        module = "plans",
+        settings = {
+          command = plans,
+          claude = claude,
+          coordinator = coordinator,
+          ideas = ideas,
+        },
+      }
+      plugins.register {
+        name = "plans",
+        title = "Toggle Plans",
+        shortcut = "cmd+alt+p",
+        category = "plans",
+        keywords = "claude review comments approve",
+        flavor = "com.bensuskins.plans.list",
       }
     end
   '';

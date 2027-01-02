@@ -167,6 +167,23 @@ func wholeFile(name, content string) []Line {
 	return lines
 }
 
+// Highlight styles code in a language, such as "go" or "typescript". It returns
+// one line for each line of the code.
+func Highlight(language, code string) [][]Span {
+	rows := strings.Split(strings.TrimSuffix(code, "\n"), "\n")
+	lines, styled := make([]Line, len(rows)), make([][]Span, len(rows))
+	for index, row := range rows {
+		lines[index] = Line{Kind: " ", Text: plainSpans(row)}
+	}
+	if lexer := lexers.Get(language); lexer != nil && language != "" && len(rows) <= highlightLimit {
+		highlightHunk(chroma.Coalesce(lexer), lines)
+	}
+	for index, line := range lines {
+		styled[index] = line.Text
+	}
+	return styled
+}
+
 func lexerFor(name string) chroma.Lexer {
 	lexer := lexers.Match(name)
 	if lexer == nil {

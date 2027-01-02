@@ -102,9 +102,28 @@ end
 --   hint           what enter does
 --   tab, tab_hint  optional, what tab does
 --   save(text)     gets the text, unless it is empty
+--   empty          optional, true to get an empty text too
 function list.ask(self, input)
   input.field = rex.tui.field { text = input.text or "" }
   self.cache.input = input
+end
+
+-- Handles a key while list.ask waits for the text.
+function list.input_key(self, event)
+  local input = self.cache.input
+  if event.key == "esc" then
+    self.cache.input = nil
+  elseif event.key == "enter" or event.key == "tab" and input.tab then
+    local text = input.field.text:gsub("^%s+", ""):gsub("%s+$", "")
+    self.cache.input = nil
+    if event.key == "tab" then
+      input.tab(text)
+    elseif text ~= "" or input.empty then
+      input.save(text)
+    end
+  else
+    input.field:key(event)
+  end
 end
 
 -- New ideas ------------------------------------------------------------------
@@ -682,22 +701,6 @@ local function usual_hints(spec, self, shown)
   return hints
 end
 
-local function draw_input(self, frame)
-  local input = self.cache.input
-  local width = frame.width - 4
-  look.card(frame, 3, 1, width, "top", input.title, true)
-  look.card(frame, 3, 2, width, "middle", "", true)
-  look.card(frame, 3, 3, width, "bottom", nil, true)
-  local place = input.place and input.place() or ""
-  local room = math.floor(width / 3)
-  place = fit(place, room)
-  local right = rex.text.width(place)
-  frame:print(3 + width - 2 - right, 2, style.muted(place))
-  local _, field = frame:row(2):cut_left(4)
-  field = field:cut_right(right > 0 and right + 5 or 4)
-  field:field(input.field)
-end
-
 -- Moves hits from a part of the frame to the whole one.
 local function keep_hits(self, hits, top, left)
   for _, hit in ipairs(hits) do
@@ -754,7 +757,7 @@ local function draw(spec, self, frame)
     local above
     above, footer = footer:cut_top(extra)
     if cache.input then
-      draw_input(self, above)
+      look.input(above, cache.input)
     else
       above = above:cut_top(extra == 5 and 5 or 2)
       keep_hits(self, cards.draw_send(above, "Send " .. #cache.sending_items .. " ticked to", choices), footer_top, 0)
@@ -1004,21 +1007,8 @@ function list.block(spec)
     key = function(self, event)
       local cache = self.cache
       if cache.input then
-        local input = cache.input
         cache.feedback = nil
-        if event.key == "esc" then
-          cache.input = nil
-        elseif event.key == "enter" or event.key == "tab" and input.tab then
-          local text = input.field.text:gsub("^%s+", ""):gsub("%s+$", "")
-          cache.input = nil
-          if event.key == "tab" then
-            input.tab(text)
-          elseif text ~= "" then
-            input.save(text)
-          end
-        else
-          input.field:key(event)
-        end
+        list.input_key(self, event)
       elseif cache.picker then
         cache.feedback = nil
         board.picker_key(self, event.key)

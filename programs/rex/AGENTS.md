@@ -36,6 +36,9 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   with data from `rex-today`. See [Today](#today-trial).
 - [blocks/ideas.lua](blocks/ideas.lua) is a list of ideas for each repository
   (`cmd+alt+i`), with data from `rex-ideas`. See [Ideas](#ideas-trial).
+- [blocks/plans.lua](blocks/plans.lua) lists the plans that Claude waits on
+  (`cmd+alt+p`) and opens one to comment on, with data from `rex-plans`. See
+  [Plans](#plans-trial).
 - [blocks/rex_agents.lua](blocks/rex_agents.lua) gives a row to Claude or to the
   coordinator. See [the two choices](#claude-or-the-coordinator).
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, tones, key hints
@@ -188,3 +191,25 @@ starts the session. To add them to a block, answer `--json=folders`, `start` and
 - Threads from before the idea was last sent do not count for it.
 - When you delete an idea, its threads and their work stay.
 - The lists are in `~/.local/state/rex-ideas`, on this Mac only.
+
+## Plans (trial)
+
+`cmd+alt+p` lists the plans that Claude Code finished in plan mode. Comment on
+any part of one with `c`, and press `s` to send the comments to the session that
+wrote it. The new version replaces the old one, with a green bar at each change.
+`a` approves the plan.
+
+- [claude.nix](claude.nix) adds a hook to `claude` with `--settings`, so the
+  user's own settings files stay as they are. Sessions that were started before,
+  or with another `claude`, hand over no plans.
+- The hook waits for the answer while Claude Code shows its own question. The
+  first answer counts, so the terminal still works. [hook.go](internal/planreview/hook.go)
+  has the steps.
+- An answer counts as sent only once the hook has taken it. If Claude has moved
+  on, the comments stay unsent.
+- After an approval here, Claude edits in the mode that the session had before
+  the plan. That is usually the one that asks before each edit.
+- To open what a thread waits for, call `kit.answer_thread`. It opens the plan
+  if there is one. The plugin's settings need `plans`.
+- Plans and comments are in `~/.local/state/rex-plans`, on this Mac only.
+  Finished ones go after 30 days, unless a comment was never sent.

@@ -71,7 +71,7 @@ local function give(self, who, item)
   if data.kind == "thread" then
     kit.say(self, "This is a thread already. Press enter to open it", style.muted)
   elseif who == "claude" and data.agent then
-    close_quick(self, kit.open_thread(self, rex.settings.claude, data.agent, item.title, data.agent_cwd))
+    kit.answer_thread(self, rex.settings.claude, data.agent, item.title, data.agent_cwd, function(opened) close_quick(self, opened) end)
   else
     agents.give(self, who, work_on(self, item))
   end
@@ -234,7 +234,7 @@ list.block {
       run = function(self, item)
         local data = item.data
         if data.kind == "thread" then
-          close_quick(self, kit.open_thread(self, rex.settings.claude, data.thread, item.title, data.cwd))
+          kit.answer_thread(self, rex.settings.claude, data.thread, item.title, data.cwd, function(opened) close_quick(self, opened) end)
         elseif data.kind == "pull" then
           review(self, item)
         else

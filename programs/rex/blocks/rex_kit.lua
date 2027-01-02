@@ -210,6 +210,57 @@ function kit.open_thread(self, claude, id, name, cwd)
   return opened
 end
 
+-- Opens the review of a plan in a tab.
+function kit.open_plan(self, title, session)
+  local opened, err = kit.open_tab(self, {
+    flavor = "com.bensuskins.plans.review",
+    options = { session = session },
+  }, "Plan: " .. title, "plan " .. session)
+  if not opened then
+    kit.fail(self, "Could not open the plan", err)
+  end
+  return opened
+end
+
+-- Opens what a thread waits for: the review of its plan, or else the thread.
+-- opened(result) is optional. The plugin's settings need plans, or this always
+-- opens the thread.
+function kit.answer_thread(self, claude, id, name, cwd, opened)
+  local function open(plan)
+    local result
+    if plan and plan.found then
+      result = kit.open_plan(self, plan.title, plan.session)
+    else
+      result = kit.open_thread(self, claude, id, name, cwd)
+    end
+    if opened then
+      opened(result)
+    end
+  end
+  if not rex.settings.plans then
+    return open()
+  end
+  kit.json(self, kit.argv(rex.settings.plans, { "--json=find", "--session=" .. id }), function(plan)
+    self:after(0, function()
+      open(plan)
+      if not self.cache.closed then
+        self:redraw()
+      end
+    end)
+  end, { timeout = 10 })
+end
+
+-- Goes to an open block by its ID. Returns nil if it is not in this session.
+function kit.focus_id(self, id)
+  return kit.with_session(self, function(session_id, blocks)
+    for _, block in ipairs(blocks) do
+      if block.block_id == id and block.placement ~= "detached" then
+        return rex.call("session.focus_block", { session_id = session_id, block_id = id })
+      end
+    end
+  end)
+end
+
 -- Goes to the open block with this label. Returns nil if there is none.
 function kit.focus(self, label)
   return kit.with_session(self, function(session_id, blocks)
