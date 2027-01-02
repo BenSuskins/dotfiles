@@ -33,6 +33,16 @@ cask lists before switching.
 sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake .#personal
 ```
 
+## Rex without Nix
+
+On a Mac that cannot use Nix, this installs only the Rex blocks and the hook that
+hands Claude's plans to them. Install `go`, `gh` and Claude Code first. Run it
+again after each `git pull`.
+
+```sh
+~/workspace/dotfiles/programs/rex/install.sh
+```
+
 ## Everyday changes
 
 Open a new terminal. Run `rebuild` to build the current profile and `switch`

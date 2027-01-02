@@ -58,10 +58,15 @@ func Hook(ctx context.Context, input io.Reader, output io.Writer, block string) 
 	}
 	store.prune()
 	plan, err := store.update(call.Session, func(plan *Plan) error {
+		if plan.arrivedTwice(tool.Plan) {
+			return errTwice
+		}
 		plan.present(tool.Plan, call.Folder, block, os.Getpid())
 		return nil
 	})
-	if err != nil {
+	if errors.Is(err, errTwice) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	answer, err := store.wait(ctx, call.Session, plan.Version)
@@ -76,6 +81,15 @@ func Hook(ctx context.Context, input io.Reader, output io.Writer, block string) 
 	return json.NewEncoder(output).Encode(map[string]any{
 		"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": reply},
 	})
+}
+
+var errTwice = errors.New("another hook has this plan")
+
+// arrivedTwice says if another hook just brought this plan and still waits. That
+// happens when both the claude command and the user's settings have the hook.
+func (plan Plan) arrivedTwice(text string) bool {
+	return plan.Text == text && plan.Process != os.Getpid() && time.Since(plan.At) < 10*time.Second &&
+		plan.current().State == waiting
 }
 
 // turn changes the state of a session's plan, if it has one in these states.

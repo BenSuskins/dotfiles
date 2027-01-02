@@ -16,6 +16,8 @@ import (
 func main() {
 	var request planreview.Request
 	hook := flag.Bool("hook", false, "run as the hook of Claude Code for ExitPlanMode")
+	install := flag.String("install-hook", "", "add the hook, run by this program, to the user's Claude Code settings")
+	remove := flag.Bool("remove-hook", false, "take the hook out of the user's Claude Code settings")
 	flag.StringVar(&request.Kind, "json", "list", "what to do: list, find, show, add, edit, delete, resolve, send, approve, session or brief")
 	flag.StringVar(&request.Session, "session", "", "the Claude Code session that wrote the plan")
 	flag.IntVar(&request.Version, "version", 0, "the version that the person looks at, for add, send and approve")
@@ -31,6 +33,11 @@ func main() {
 	var err error
 	if *hook {
 		err = planreview.Hook(ctx, os.Stdin, os.Stdout, os.Getenv("REX_BLOCK"))
+	} else if *install != "" || *remove {
+		var path string
+		if path, err = planreview.SettingsPath(); err == nil {
+			err = planreview.InstallHook(path, *install)
+		}
 	} else {
 		err = planreview.WriteJSON(ctx, os.Stdout, request)
 	}
