@@ -73,7 +73,9 @@ with pkgs;
   neovim
 
   # Agents. Codex and OpenCode are in programs.nix.
-  claude-code
+  (callPackage ../../programs/rex/claude.nix {
+    rexPrs = callPackage ../../programs/rex/rex-prs.nix { };
+  })
 
   # Utilities
   imagemagick # snacks.image renders pictures inline in Neovim

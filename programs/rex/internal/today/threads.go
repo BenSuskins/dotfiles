@@ -6,6 +6,7 @@ import (
 
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/claude"
 	"github.com/BenSuskins/dotfiles/programs/rex/internal/linear"
+	"github.com/BenSuskins/dotfiles/programs/rex/internal/planreview"
 	"github.com/BenSuskins/dotfiles/programs/rex/sdk"
 )
 
@@ -22,6 +23,9 @@ func threadItems(threads []claude.Thread) []sdk.Item {
 			alert = "approval"
 		case "input needed":
 			alert = "question"
+		}
+		if _, found := planreview.Waiting(thread.ID); found {
+			alert = "plan to review"
 		}
 		subtitle := "Claude"
 		if folder, _ := thread.Project(); folder != "" {

@@ -65,7 +65,7 @@ list.block {
     return {
       title = thread.name or thread.id,
       subtitle = age(thread.startedAt),
-      alert = waiting_labels[thread.waitingFor] or groups[position].label,
+      alert = thread.plan and "plan to review" or waiting_labels[thread.waitingFor] or groups[position].label,
     }
   end,
 
@@ -92,7 +92,19 @@ list.block {
         end
         return a.id < b.id
       end)
-      done { items = threads }
+      if count(threads, "blocked") == 0 or not rex.settings.plans then
+        return done { items = threads }
+      end
+      kit.json(self, kit.argv(rex.settings.plans, { "--json=list" }), function(plans)
+        local waiting = {}
+        for _, plan in ipairs(plans and plans.items or {}) do
+          waiting[plan.session] = plan.state == "waiting" or nil
+        end
+        for _, thread in ipairs(threads) do
+          thread.plan = thread.state == "blocked" and waiting[thread.sessionId]
+        end
+        done { items = threads }
+      end, { timeout = 10 })
     end, { timeout = 10 })
   end,
 
@@ -110,10 +122,20 @@ list.block {
       also = "o",
       hint = "open",
       button = function(thread)
+        if thread.plan then
+          return "Review plan", "warning"
+        end
         local button = buttons[group_of_state[thread.state] or 6]
         return button[1], button[2]
       end,
-      help = "open it in a tab",
+      help = "open it in a tab, or the plan that it waits on",
+      run = function(self, thread)
+        kit.answer_thread(self, rex.settings.command, thread.id, thread.name or thread.id, thread.cwd)
+      end,
+    },
+    {
+      key = "t",
+      help = "open it in a tab, also when it waits on a plan",
       run = function(self, thread)
         kit.open_thread(self, rex.settings.command, thread.id, thread.name or thread.id, thread.cwd)
       end,

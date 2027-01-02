@@ -159,6 +159,20 @@ function look.card(frame, x, y, width, part, text, bright)
   end
 end
 
+-- A box to type in, three rows high. See list.ask for what input holds.
+function look.input(frame, input)
+  local width = frame.width - 4
+  look.card(frame, 3, 1, width, "top", input.title, true)
+  look.card(frame, 3, 2, width, "middle", "", true)
+  look.card(frame, 3, 3, width, "bottom", nil, true)
+  local place = look.fit(input.place and input.place() or "", math.floor(width / 3))
+  local right = rex.text.width(place)
+  frame:print(3 + width - 2 - right, 2, style.muted(place))
+  local _, field = frame:row(2):cut_left(4)
+  field = field:cut_right(right > 0 and right + 5 or 4)
+  field:field(input.field)
+end
+
 -- A progress bar for the right end of row y, followed by its label.
 function look.progress(frame, y, done, total, width, label)
   local filled = total > 0 and math.floor(width * done / total) or 0

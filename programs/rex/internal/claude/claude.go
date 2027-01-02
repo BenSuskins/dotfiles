@@ -14,22 +14,49 @@ import (
 	"time"
 )
 
-// Thread is a background session.
+// Thread is a background session. Sessions returns the other kind too.
 type Thread struct {
-	ID, Name, Kind, State, CWD, WaitingFor string
-	StartedAt                              int64
+	ID, SessionID, Name, Kind, State, CWD, WaitingFor string
+	StartedAt                                         int64
 }
 
 // Threads returns the background sessions, newest first. program is the Claude
 // Code program.
 func Threads(ctx context.Context, program string) ([]Thread, error) {
+	output, err := listSessions(ctx, program)
+	if err != nil {
+		return nil, err
+	}
+	return ParseThreads(output)
+}
+
+// FindSession returns the session with this full ID, of any kind, or nil if
+// Claude Code does not list it.
+func FindSession(ctx context.Context, program, id string) (*Thread, error) {
+	output, err := listSessions(ctx, program)
+	if err != nil {
+		return nil, err
+	}
+	var sessions []Thread
+	if err := json.Unmarshal(output, &sessions); err != nil {
+		return nil, fmt.Errorf("decode the list of Claude sessions: %w", err)
+	}
+	for index := range sessions {
+		if sessions[index].SessionID == id {
+			return &sessions[index], nil
+		}
+	}
+	return nil, nil
+}
+
+func listSessions(ctx context.Context, program string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, program, "agents", "--json", "--all").Output()
 	if err != nil {
 		return nil, commandError(err)
 	}
-	return ParseThreads(output)
+	return output, nil
 }
 
 // ParseThreads reads the output of "claude agents --json".

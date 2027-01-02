@@ -194,7 +194,7 @@ local function delete(self, idea)
 end
 
 local function open_thread(self, thread)
-  kit.open_thread(self, rex.settings.claude, thread.id, thread.name, thread.cwd)
+  kit.answer_thread(self, rex.settings.claude, thread.id, thread.name, thread.cwd)
 end
 
 local function open_idea(self, idea)

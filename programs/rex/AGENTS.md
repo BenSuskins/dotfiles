@@ -16,12 +16,23 @@ Each plugin owns its data source and runs as a standalone executable.
    actions. Follow [the PR command](cmd/rex-prs/main.go) and
    [its source](internal/pullrequests/github.go).
 4. Add a Nix package for the command. Use [the PR package](rex-prs.nix)
-   as a reference. Register the executable in [the Rex config](../../modules/shared/files.nix)
+   as a reference. Register the executable in [the Rex config](config.lua)
    with a unique action name and shortcut.
 5. Run `go test ./...` from `programs/rex`. Run the command in a terminal and
    check that the Rex shortcut opens and closes its split.
 
 Read [the SDK contract](sdk/plugin.go) for the content and action types.
+
+## Without Nix
+
+[install.sh](install.sh) installs the blocks and the plan hook on a Mac that
+cannot use Nix. It needs `go`, `git`, `gh` and `claude`, and it must run again
+after each `git pull`. It writes to `~/.config/rex` and
+`~/.local/share/rex-tools`, and adds the hook to `~/.claude/settings.json`.
+`./install.sh --remove-hook` takes the hook out.
+
+Both ways call [config.lua](config.lua), so add shortcuts and blocks there. A new
+program also goes in the loop of `install.sh` and in [rex-prs.nix](rex-prs.nix).
 
 ## Custom blocks (trial)
 
@@ -36,6 +47,9 @@ The blocks need Rex 1.1.0, whose block API is a preview with no documentation.
   with data from `rex-today`. See [Today](#today-trial).
 - [blocks/ideas.lua](blocks/ideas.lua) is a list of ideas for each repository
   (`cmd+alt+i`), with data from `rex-ideas`. See [Ideas](#ideas-trial).
+- [blocks/plans.lua](blocks/plans.lua) lists the plans that Claude waits on
+  (`cmd+alt+p`) and opens one to comment on, with data from `rex-plans`. See
+  [Plans](#plans-trial).
 - [blocks/rex_agents.lua](blocks/rex_agents.lua) gives a row to Claude or to the
   coordinator. See [the two choices](#claude-or-the-coordinator).
 - [blocks/rex_look.lua](blocks/rex_look.lua) holds the colors, tones, key hints
@@ -58,7 +72,7 @@ Go loads, caches and changes the data. Lua says what a row holds.
    See [the look](#the-look-of-a-list) for the tones and the shared keys.
 3. For any other block, use [blocks/rex_kit.lua](blocks/rex_kit.lua) to run
    commands, open tabs and links, and show feedback.
-4. Register it in [the Rex config](../../modules/shared/files.nix) with
+4. Register it in [the Rex config](config.lua) with
    `rex.plugin` and `plugins.register`. Files in `blocks/` are installed on
    their own.
 
@@ -188,3 +202,26 @@ starts the session. To add them to a block, answer `--json=folders`, `start` and
 - Threads from before the idea was last sent do not count for it.
 - When you delete an idea, its threads and their work stay.
 - The lists are in `~/.local/state/rex-ideas`, on this Mac only.
+
+## Plans (trial)
+
+`cmd+alt+p` lists the plans that Claude Code finished in plan mode. Comment on
+any part of one with `c`, and press `s` to send the comments to the session that
+wrote it. The new version replaces the old one, with a green bar at each change.
+`a` approves the plan.
+
+- [claude.nix](claude.nix) adds a hook to `claude` with `--settings`, so the
+  user's own settings files stay as they are. Sessions that were started before,
+  or with another `claude`, hand over no plans. Without Nix, the hook is in
+  `~/.claude/settings.json` instead. If a session has both, the second one does nothing.
+- The hook waits for the answer while Claude Code shows its own question. The
+  first answer counts, so the terminal still works. [hook.go](internal/planreview/hook.go)
+  has the steps.
+- An answer counts as sent only once the hook has taken it. If Claude has moved
+  on, the comments stay unsent.
+- After an approval here, Claude edits in the mode that the session had before
+  the plan. That is usually the one that asks before each edit.
+- To open what a thread waits for, call `kit.answer_thread`. It opens the plan
+  if there is one. The plugin's settings need `plans`.
+- Plans and comments are in `~/.local/state/rex-plans`, on this Mac only.
+  Finished ones go after 30 days, unless a comment was never sent.

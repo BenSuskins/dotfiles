@@ -29,6 +29,10 @@ Run this from the project's folder:
   result, how it was checked and any pull request link.
 - Do not add permission flags such as `--permission-mode` or
   `--dangerously-skip-permissions` unless the user asks for them.
+- If the user wants to see a plan before the work starts, add
+  `--permission-mode plan`. The thread then waits with its plan, and the user
+  comments on it or approves it in the Plans block (`cmd+alt+p`). You cannot
+  approve it for them.
 - Claude Code gives a thread its own worktree before it edits a git repository,
   so you do not need to create one.
 
